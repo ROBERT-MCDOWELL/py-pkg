@@ -7,7 +7,7 @@ rem C++ environment itself (vswhere + vcvarsall). Linux and macOS: build-audiocp
 rem options, --list for this machine.
 setlocal EnableExtensions DisableDelayedExpansion
 rem the audio.cpp release, = e2a's audiocpp_version (lib/conf_models.py), the same default as build-audiocpp.sh
-if not defined TAG set "TAG=v0.9.5"
+if not defined TAG set "TAG=v0.9.7"
 if not defined SRC set "SRC=%CD%\audio.cpp"
 if not defined TOOLS set "TOOLS=%CD%\audiocpp-tools"
 if not defined JOBS set "JOBS=%NUMBER_OF_PROCESSORS%"
