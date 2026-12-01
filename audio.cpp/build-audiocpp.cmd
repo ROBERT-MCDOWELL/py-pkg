@@ -58,10 +58,12 @@ set "LLVMDIR=ARM64"
 set "VKPLAT=warm"
 set "VER=%TAG%"
 if /i "%TAG:~0,1%"=="v" set "VER=%TAG:~1%"
-rem the model families compiled in, as in build-audiocpp.sh: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr)
-rem and its voice conversion (seed_vc); their dependencies (miocodec, qwen3_forced_aligner) are linked by audio.cpp itself.
-rem moss holds moss_tts_local and moss_tts_nano
-set "E2A_MODELS=breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,higgs_audio_tts,index_tts2,irodori_tts,kokoro_tts,kugelaudio,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,supertonic,vibevoice,voxcpm2,voxtral_tts,seed_vc,qwen3_asr"
+rem the model families compiled in, as in build-audiocpp.sh: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr),
+rem its voice conversion (seed_vc, soulx_singer) and voice isolator (voice_isolator); their dependencies (miocodec,
+rem qwen3_forced_aligner) are linked by audio.cpp itself. moss holds moss_tts_local and moss_tts_nano. kitten_tts is
+rem e2a's kitten_tts2 engine (KittenTTS 2 Mini); audio.cpp's kitten_tts2 family (the 1.7B KittenTTS 2) e2a runs in its
+rem own venv, not here
+set "E2A_MODELS=breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,higgs_audio_tts,index_tts2,irodori_tts,kale_tts,kitten_tts,kokoro_tts,kugelaudio,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr"
 set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=custom "-DAUDIOCPP_MODELS=%MODELS: =%""
 if /i "%MODELS%"=="e2a" set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=custom "-DAUDIOCPP_MODELS=%E2A_MODELS%""
 if /i "%MODELS%"=="full" set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=full"
@@ -88,13 +90,14 @@ echo.
 echo Options                     [environment variable]   default
 echo   -l, --list                what this machine can build now, nothing built
 echo   --only "T1 T2"            build these targets only     [ONLY]      every target
-echo   --tag vX.Y.Z              audio.cpp release to build, = e2a's audiocpp_version  [TAG]   v0.9.5
+echo   --tag vX.Y.Z              audio.cpp release to build, = e2a's audiocpp_version  [TAG]   v0.9.7
 echo   --src DIR                 audio.cpp tree, cloned if missing, else moved to --tag (local changes dropped)
 echo                                                          [SRC]       .\audio.cpp
 echo   --tools DIR               build venv                   [TOOLS]     .\audiocpp-tools
 echo   --jobs N                  parallel compile jobs        [JOBS]      all cores
-echo   --models e2a^|full^|"m1,m2"  model families compiled in [MODELS]    e2a: the families e2a's engines, ASR and
-echo                             Seed-VC use, about half the build; full = every family; a list goes in quotes
+echo   --models e2a^|full^|"m1,m2"  model families compiled in [MODELS]    e2a: the families e2a's engines, ASR,
+echo                             voice conversion and voice isolator use, about half the build; full = every
+echo                             family; a list goes in quotes
 echo   --clean                   delete build-^<target^> after packing  [CLEAN=1]
 echo   --no-install              install nothing: no clang-cl, no Vulkan SDK  [INSTALL=0]
 echo   --install-buildtools      no Visual Studio yet: install the 2022 Build Tools with C++ and clang-cl via winget
@@ -188,15 +191,17 @@ git -C "%SRC%" checkout -q --force %TAG% || exit /b 1
 if not exist "%SRC%\CMakeLists.txt" goto :src_bad
 if not exist "%SRC%\external\ggml\CMakeLists.txt" goto :src_bad
 rem audio.cpp's ggml builds ggml_vld1q_u32 (ARM NEON) the MSVC way under clang-cl too, which fills the vector wrongly
-rem ({a, c, 0, 0} instead of {a, b, c, d}) in the IQ3 / IQ1_M kernels, silently: ggml's later fix, MSVC proper only
+rem ({a, c, 0, 0} instead of {a, b, c, d}) in the IQ3 / IQ1_M kernels, silently: ggml's later fix, MSVC proper only.
+rem Checked after: a ggml that changed the macro fails the build instead of building the wrong kernels
 call :neon_patch "%SRC%\external\ggml\src\ggml-cpu\ggml-cpu-impl.h" || exit /b 1
 exit /b 0
 :src_bad
 echo [audiocpp] ERROR: %SRC% is not an audio.cpp source tree: remove it and run again
 exit /b 1
 :neon_patch
-findstr /c:"#if defined(_MSC_VER) && !defined(__clang__)" "%~1" >nul && exit /b 0
-powershell -NoProfile -c "$p='%~1';$s=[IO.File]::ReadAllText($p);$s=[regex]::Replace($s,'#ifdef _MSC_VER(\r?\n#define ggml_vld1q_u32)','#if defined(_MSC_VER) && !defined(__clang__)$1');[IO.File]::WriteAllText($p,$s)" || exit /b 1
+rem patched in place (a tree of an earlier run already is: nothing written), then the macro is checked whatever the
+rem file holds elsewhere
+powershell -NoProfile -c "$p='%~1';$s=[IO.File]::ReadAllText($p);$n=[regex]::Replace($s,'#ifdef _MSC_VER(\r?\n#define ggml_vld1q_u32)','#if defined(_MSC_VER) && !defined(__clang__)$1');if($n -ne $s){[IO.File]::WriteAllText($p,$n)};if($n -notmatch '#if defined\(_MSC_VER\) && !defined\(__clang__\)\r?\n#define ggml_vld1q_u32'){Write-Host ('[audiocpp] ERROR: '+$p+': the ggml_vld1q_u32 patch did not apply (ggml changed it?)');exit 1}" || exit /b 1
 exit /b 0
 :build_one
 set "T=%~1"

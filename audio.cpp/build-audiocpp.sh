@@ -56,12 +56,13 @@ Options (each one also works as the environment variable in brackets)
   -l, --list             list this machine's targets and whether each one can be built now, then exit
   --only "T1 T2 ..."     build only these targets                          [ONLY]   default: all of this machine's
   --jobs N               parallel compile jobs                             [JOBS]   default: 2 (CUDA needs ~2 GB each)
-  --tag vX.Y.Z           audio.cpp release to build (= e2a's               [TAG]    default: v0.9.5
+  --tag vX.Y.Z           audio.cpp release to build (= e2a's               [TAG]    default: v0.9.7
                          audiocpp_version)
   --src DIR              audio.cpp source tree, cloned if missing, else    [SRC]    default: ./audio.cpp
                          moved to --tag (local changes dropped)
   --models e2a|full|"m1,m2"  audio.cpp model families compiled in          [MODELS] default: e2a (the families e2a's
-                         engines, ASR and Seed-VC use, about half the build); full = every family, like audio.cpp's
+                         engines, ASR, voice conversion and voice isolator use, about half the build); full = every
+                         family, like audio.cpp's own packages
   --no-bundle            leave cudart/cuBLAS/cuFFT out of lib/ of the CUDA [BUNDLE=0] default: bundled, so users need
                          packages (aarch64 and x64, not Jetson)            only the NVIDIA driver (~700 MB unpacked)
   --archs12 / --archs13 "LIST"  CUDA architectures of linux-aarch64-cuda12 / -cuda13  [ARCHS12 / ARCHS13]
@@ -116,10 +117,11 @@ VER=${TAG#v}
 # glslc and Vulkan headers of linux-aarch64-vulkan (same release month)
 SHADERC_TAG=${SHADERC_TAG:-v2026.3}
 VKHEADERS_TAG=${VKHEADERS_TAG:-vulkan-sdk-1.4.357.0}
-# the model families compiled in: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr) and its voice conversion
-# (seed_vc); their dependencies (miocodec, qwen3_forced_aligner) are linked by audio.cpp itself. moss holds
-# moss_tts_local and moss_tts_nano
-E2A_MODELS="breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,higgs_audio_tts,index_tts2,irodori_tts,kokoro_tts,kugelaudio,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,supertonic,vibevoice,voxcpm2,voxtral_tts,seed_vc,qwen3_asr"
+# the model families compiled in: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr), its voice conversion
+# (seed_vc, soulx_singer) and voice isolator (voice_isolator); their dependencies (miocodec, qwen3_forced_aligner) are
+# linked by audio.cpp itself. moss holds moss_tts_local and moss_tts_nano. kitten_tts is e2a's kitten_tts2 engine
+# (KittenTTS 2 Mini); audio.cpp's kitten_tts2 family (the 1.7B KittenTTS 2) e2a runs in its own venv, not here
+E2A_MODELS="breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,higgs_audio_tts,index_tts2,irodori_tts,kale_tts,kitten_tts,kokoro_tts,kugelaudio,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr"
 case "$MODELS" in
   full) MODEL_FLAGS="-DAUDIOCPP_MODEL_SET=full";;
   e2a) MODEL_FLAGS="-DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS=$E2A_MODELS";;
