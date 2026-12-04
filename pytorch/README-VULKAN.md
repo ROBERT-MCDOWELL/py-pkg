@@ -240,7 +240,7 @@ torchcodec links against FFmpeg at build time. `--codec-ffmpeg` picks the source
 | Mode | What it does |
 |---|---|
 | `s3` | PyTorch's prebuilt LGPL FFmpeg builds, every major the torchcodec version supports (4–9 for 0.17), like the official wheels. These exist for Linux x86_64/aarch64, macOS arm64 and Windows x64 only |
-| `btbn` | BtbN's LGPL shared build (FFmpeg 9.0, else 8.1, the newest the torchcodec checkout accepts), fetched into `<root>\tools\ffmpeg-<arch>`; it ships MSVC import libraries and `.pc` files relative to their own folder, so torchcodec builds against it through pip's `pkgconf`. Windows x64 and arm64 (`.cmd` only) |
+| `btbn` | BtbN's LGPL shared build, the newest release branch BtbN still has and the torchcodec checkout accepts (9.1 or 8.1 today), fetched into `<root>\tools\ffmpeg-<arch>`; it ships MSVC import libraries and `.pc` files relative to their own folder, so torchcodec builds against it through pip's `pkgconf`. Windows x64 and arm64 (`.cmd` only) |
 | `local` | The FFmpeg that `pkg-config` finds. The wheel is only redistributable if that FFmpeg is an LGPL build (no `--enable-gpl` / `--enable-nonfree`) |
 | `auto` | `s3` where it exists, else `local` if found; on Windows on ARM then `btbn`; elsewhere torchcodec is skipped with a note |
 
@@ -259,11 +259,11 @@ The build-time FFmpeg is not shipped in the wheel. Wherever the torchcodec wheel
 
 | OS | How torchcodec finds it | What the scripts do for the probe |
 |---|---|---|
-| Windows | the folder of the first `ffmpeg.exe` on `PATH` must hold the shared DLLs (`avcodec-NN.dll`, ...) | use the `ffmpeg.exe` on `PATH` if it fits; else fetch BtbN's LGPL shared build (9.0, 8.1; x64 and arm64), else Gyan.dev's versioned shared build (8.0.1 down to 7.1; x64, GPL), into `<root>\tools\ffmpeg-<arch>`, and put it on `PATH`. Each candidate is checked by its `avcodec-NN.dll`; `--no-install-ffmpeg` turns this off. A `btbn` torchcodec takes the BtbN build it was built against, ahead of `PATH`. Fetched builds are never bundled |
+| Windows | the folder of the first `ffmpeg.exe` on `PATH` must hold the shared DLLs (`avcodec-NN.dll`, ...) | use the `ffmpeg.exe` on `PATH` if it fits; else fetch BtbN's LGPL shared build (the newest it has; x64 and arm64), else Gyan.dev's versioned shared build (9.1 down to 7.1; x64, GPL), into `<root>\tools\ffmpeg-<arch>`, and put it on `PATH`. Each candidate is checked by its `avcodec-NN.dll`; `--no-install-ffmpeg` turns this off. A `btbn` torchcodec takes the BtbN build it was built against, ahead of `PATH`. Fetched builds are never bundled |
 | macOS | the Homebrew keg it was built against, by absolute path (`/usr/local/opt/ffmpeg@8/lib` on Intel) | the keg installed for the build stays installed; users need the same `brew install ffmpeg@8` |
 | Linux | the system's shared FFmpeg (`libavcodec.so.58` to `.62`) | nothing; install your distribution's FFmpeg libraries |
 
-BtbN's rolling `latest` release only keeps its two newest release branches (today 8.1 and 9.0), so the Gyan.dev fallback covers the day 8.x drops out of it.
+BtbN's rolling `latest` release only keeps its two newest release branches and follows their minor releases (today 9.1 and 8.1; 9.0 is gone), so the `.cmd` tries 9.3 down to 7.1, and the Gyan.dev fallback covers the day 8.x drops out of it.
 
 ## Vulkan install job
 
@@ -370,8 +370,8 @@ Each one is applied only where needed. Where a source file is patched, it is res
 | Windows x64 | Builds end to end on an 11 GB machine with a 32 GB pagefile: torch, torchaudio, torchcodec |
 | macOS x86_64 | Builds end to end: torch, torchaudio, torchcodec 0.17 |
 | Linux aarch64, QEMU, macOS arm64 | Written to the same pattern; first real runs pending |
-| Windows arm64 `vulkan` and `cpu` | Build end to end on a Windows 11 ARM64 VM (VS 2022 MSVC 19.44, no GPU): torch, torchaudio, torchcodec 0.17 through BtbN's FFmpeg; the `cpu` probe passes all 8 ops, LAPACK included |
-| Windows arm64 `cuda` | torch 2.14.1 with CUDA 13.4.3, cuDNN 9.28.1, CUPTI and APL builds on the same VM, for 7.5 to 12.0, at 1 job; torch's install step bundled the CUDA libraries through the `bin\x64` junction, the import scan added CUPTI's DLL. torchaudio then failed on CCCL's preprocessor check, fixed since; torchaudio and torchcodec runs pending, and a run on an NVIDIA GPU |
+| Windows arm64 | All three backends build end to end on a Windows 11 ARM64 VM (VS 2022 MSVC 19.44, no GPU), torch 2.14.1, torchaudio 2.11.0, torchcodec 0.17.0, Python 3.12; the wheels are in the `torch`, `torchaudio` and `torchcodec` releases. Every binary is arm64; torch carries `armpl_lp64.dll` (BLAS and LAPACK), `vulkan` also the arm64 `vulkan-1.dll` (1.3.300), `cu134` CUDA 13.4's libraries, cuDNN 9.28.1 and CUPTI, for sm_75 to sm_120. The `cpu` probe passes all 8 ops. torchaudio `cu134` has its CUDA kernels. torchcodec was built against BtbN's FFmpeg 8.1, so it needs a shared FFmpeg 8 (`avcodec-62.dll`) at runtime |
+| Windows arm64 on a GPU | Not run yet: `vulkan` on Qualcomm's driver, `cu134` on an NVIDIA GPU |
 | Windows x64 `cpu` and `cuda` | Same code paths as arm64; first real runs pending |
 
 Untested parts:
@@ -379,5 +379,5 @@ Untested parts:
 - **macOS:** the unattended SDK installer run, and relinking and re-signing the bundled dylibs.
 - **Windows:** the PowerShell GPU check.
 - **Windows on ARM:** the Vulkan backend on Qualcomm's driver - the VM has no GPU.
-- **Windows `cuda`:** torchaudio and torchcodec after the fix above, the DLL bundling, and the wheels on an NVIDIA GPU.
+- **Windows `cuda`:** the wheels on an NVIDIA GPU; the x64 build.
 - **Intel Mac:** relinking and re-signing the bundled dylibs (torch itself builds).

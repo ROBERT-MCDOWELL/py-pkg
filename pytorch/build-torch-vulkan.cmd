@@ -23,6 +23,9 @@ if not defined CUDA_VER set "CUDA_VER=13.4.3"
 if not defined CUDNN_VER set "CUDNN_VER=9.28.1"
 if not defined CUDA_ARCH set "CUDA_ARCH=auto"
 if not defined APL_VER set "APL_VER=24.10"
+rem BtbN's rolling "latest" release keeps only its two newest FFmpeg release branches and follows their minor
+rem releases (9.0 became 9.1): the newest one here that it still has, and torchcodec accepts, is taken
+set "FFBTBN=9.3 9.2 9.1 9.0 8.2 8.1 8.0 7.1"
 if not defined FORCE set "FORCE=0"
 set "GPU_OK=unknown"
 set "LIST=0"
@@ -583,9 +586,9 @@ call :ff_ok "%FFDIR%\bin\" && goto :rf_path
 if not "%INSTALL_FFMPEG%"=="1" (echo [vk-build] no torchcodec-compatible shared FFmpeg on PATH - torchcodec will not load, see --help & exit /b 0)
 set "FFARCH=win64"
 if "%HOSTA%"=="arm64" set "FFARCH=winarm64"
-for %%b in (9.0 8.1 8.0 7.1) do call :ff_try btbn %%b && goto :rf_path
+for %%b in (%FFBTBN%) do call :ff_try btbn %%b && goto :rf_path
 if "%HOSTA%"=="arm64" goto :rf_none
-for %%b in (9.0 8.0.1 8.0 7.1.1 7.1) do call :ff_try gyan %%b && goto :rf_path
+for %%b in (9.1 9.0.1 9.0 8.1 8.0.1 8.0 7.1.1 7.1) do call :ff_try gyan %%b && goto :rf_path
 :rf_none
 echo [vk-build] WARNING: could not fetch a torchcodec-compatible FFmpeg - torchcodec will not load until one is on PATH
 exit /b 0
@@ -604,7 +607,7 @@ call :ff_ok "%FFDIR%\bin\" && exit /b 0
 :fb_fetch
 set "FFARCH=win64"
 if "%HOSTA%"=="arm64" set "FFARCH=winarm64"
-for %%b in (9.0 8.1 8.0 7.1) do call :ff_try btbn %%b && exit /b 0
+for %%b in (%FFBTBN%) do call :ff_try btbn %%b && exit /b 0
 echo [vk-build] ERROR: could not fetch a BtbN LGPL shared FFmpeg that torchcodec %CODEC% accepts
 exit /b 1
 :ff_try
