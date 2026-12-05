@@ -308,9 +308,9 @@ host_probe(){  # target: install the built wheels into a host venv and run the o
     WHL="$(ls -t "$DIST/torch-$TORCH+$SUFFIX-$TAG"-*.whl 2>/dev/null | head -1 || true)"
     if [ -z "$WHL" ]; then log "no torch $TORCH+$SUFFIX $TAG wheel in $DIST to probe"; continue; fi
     "$PY" -m pip install -q "$WHL"
-    WHL="$(ls -t "$DIST/torchaudio-$AUDIO+$SUFFIX-$TAG"-*.whl 2>/dev/null | head -1 || true)"
+    WHL="$(dist_whl torchaudio "$AUDIO")"
     if [ -n "$WHL" ]; then install_whl; fi
-    WHL="$(ls -t "$DIST/torchcodec-$CODEC+$SUFFIX-$TAG"-*.whl 2>/dev/null | head -1 || true)"
+    WHL="$(dist_whl torchcodec "$CODEC")"
     if [ -n "$WHL" ]; then install_whl; fi
     log "host probe on $GPU_NAME:"
     probe
@@ -333,14 +333,19 @@ sync_repo(){  # name url version clean
   git -C "$path" submodule sync -q --recursive
   git -C "$path" submodule update -q --init --recursive
 }
+dist_whl(){  # package version -> the newest wheel in dist/ for this version and suffix ("" if none), named for this
+  # Python ($TAG) or py3-none: torchcodec 1.0 and later build one wheel for every Python (torch's stable ABI)
+  ls -t "$DIST/$1-$2+$SUFFIX-$TAG"-*.whl "$DIST/$1-$2+$SUFFIX-py3-none"-*.whl 2>/dev/null | head -1 || true
+}
 built_whl(){  # package version -> the wheel already in dist/ for this version, suffix and Python ("" if none or --force)
   if [ "$FORCE" = 1 ]; then return 0; fi
-  ls -t "$DIST/$1-$2+$SUFFIX-$TAG"-*.whl 2>/dev/null | head -1 || true
+  dist_whl "$1" "$2"
 }
-pip_wheel(){  # package version; env already exported by the caller's subshell. Other versions in dist/ are kept
-  rm -f "$DIST/$1-$2+"*-"$TAG"-*.whl "$DIST/$1-$2-$TAG"-*.whl
+pip_wheel(){  # package version; env already exported by the caller's subshell. Other versions in dist/ are kept.
+  # The wheel is named for this Python ($TAG) or py3-none (torchcodec >= 1.0, see dist_whl)
+  rm -f "$DIST/$1-$2+"*-"$TAG"-*.whl "$DIST/$1-$2-$TAG"-*.whl "$DIST/$1-$2+"*-py3-none-*.whl "$DIST/$1-$2-py3-none"-*.whl
   (cd "$SRC/$1" && "$PY" -m pip wheel . --no-build-isolation --no-deps -v -w "$DIST")
-  WHL="$(ls -t "$DIST/$1"-*-"$TAG"-*.whl 2>/dev/null | head -1 || true)"
+  WHL="$(ls -t "$DIST/$1"-*-"$TAG"-*.whl "$DIST/$1"-*-py3-none-*.whl 2>/dev/null | head -1 || true)"
   [ -n "$WHL" ] || die "no $1 wheel produced in $DIST"
   case "$WHL" in *"+$SUFFIX-"*) ;; *) log "WARNING: $(basename "$WHL") does not carry +$SUFFIX - the repo ignored the version variable";; esac
 }

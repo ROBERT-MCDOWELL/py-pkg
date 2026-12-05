@@ -819,23 +819,25 @@ git -C "%RP%" -c core.longpaths=true submodule foreach -q --recursive git config
 exit /b 0
 :pip_wheel
 rem %1 package, %2 version: only that version's wheel is replaced, other versions in dist are kept. Exit codes go into
-rem PIPRC, never RC: CMake and MSVC builds read RC from the environment as the resource compiler
-del /q "%DIST%\%~1-%~2+*-%TAG%-*.whl" "%DIST%\%~1-%~2-%TAG%-*.whl" 2>nul
+rem PIPRC, never RC: CMake and MSVC builds read RC from the environment as the resource compiler. The wheel is named
+rem for this Python (%TAG%) or py3-none: torchcodec 1.0 and later build one wheel for every Python (torch's stable ABI)
+del /q "%DIST%\%~1-%~2+*-%TAG%-*.whl" "%DIST%\%~1-%~2-%TAG%-*.whl" "%DIST%\%~1-%~2+*-py3-none-*.whl" "%DIST%\%~1-%~2-py3-none-*.whl" 2>nul
 pushd "%SRC%\%~1"
 "%PY%" -m pip wheel . --no-build-isolation --no-deps -v -w "%DIST%"
 set "PIPRC=%ERRORLEVEL%"
 popd
 if not "%PIPRC%"=="0" exit /b 1
 set "WHL="
-for %%f in ("%DIST%\%~1-%~2+*-%TAG%-*.whl" "%DIST%\%~1-%~2-%TAG%-*.whl") do set "WHL=%%~ff"
+for %%f in ("%DIST%\%~1-%~2+*-%TAG%-*.whl" "%DIST%\%~1-%~2-%TAG%-*.whl" "%DIST%\%~1-%~2+*-py3-none-*.whl" "%DIST%\%~1-%~2-py3-none-*.whl") do set "WHL=%%~ff"
 if not defined WHL (echo [vk-build] ERROR: no %~1 wheel was produced & exit /b 1)
 echo %WHL% | findstr /c:"+%SUFFIX%-" >nul || echo [vk-build] WARNING: %~1 wheel does not carry +%SUFFIX% - the repo ignored the version variable
 exit /b 0
 :built_whl
-rem %1 package, %2 version: BW = the wheel already in dist for this version, suffix and Python; empty if none or --force
+rem %1 package, %2 version: BW = the wheel already in dist for this version, suffix and Python (%TAG% or py3-none, see
+rem :pip_wheel); empty if none or --force
 set "BW="
 if "%FORCE%"=="1" exit /b 0
-for %%f in ("%DIST%\%~1-%~2+%SUFFIX%-%TAG%-*.whl") do set "BW=%%~ff"
+for %%f in ("%DIST%\%~1-%~2+%SUFFIX%-%TAG%-*.whl" "%DIST%\%~1-%~2+%SUFFIX%-py3-none-*.whl") do set "BW=%%~ff"
 exit /b 0
 :install_whl
 "%PY%" -m pip install -q --force-reinstall --no-deps "%WHL%" || exit /b 1
