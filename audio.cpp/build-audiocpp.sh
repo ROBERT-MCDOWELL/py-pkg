@@ -56,7 +56,7 @@ Options (each one also works as the environment variable in brackets)
   -l, --list             list this machine's targets and whether each one can be built now, then exit
   --only "T1 T2 ..."     build only these targets                          [ONLY]   default: all of this machine's
   --jobs N               parallel compile jobs                             [JOBS]   default: 2 (CUDA needs ~2 GB each)
-  --tag vX.Y.Z           audio.cpp release to build (= e2a's               [TAG]    default: v0.9.7
+  --tag vX.Y.Z           audio.cpp release to build (= e2a's               [TAG]    default: v0.9.8
                          audiocpp_version)
   --src DIR              audio.cpp source tree, cloned if missing, else    [SRC]    default: ./audio.cpp
                          moved to --tag (local changes dropped)
@@ -109,7 +109,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-TAG=${TAG:-v0.9.7}
+TAG=${TAG:-v0.9.8}
 SRC=${SRC:-$PWD/audio.cpp}
 JOBS=${JOBS:-2}
 MODELS=${MODELS:-e2a}
