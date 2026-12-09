@@ -118,14 +118,22 @@ VER=${TAG#v}
 SHADERC_TAG=${SHADERC_TAG:-v2026.3}
 VKHEADERS_TAG=${VKHEADERS_TAG:-vulkan-sdk-1.4.357.0}
 # the model families compiled in: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr), its voice conversion
-# (seed_vc, soulx_singer) and voice isolator (voice_isolator); their dependencies (miocodec, qwen3_forced_aligner) are
-# linked by audio.cpp itself. moss holds moss_tts_local and moss_tts_nano. kitten_tts is e2a's kitten_tts2 engine
-# (KittenTTS 2 Mini); audio.cpp's kitten_tts2 family (the 1.7B KittenTTS 2) e2a runs in its own venv, not here
-E2A_MODELS="breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,higgs_audio_tts,index_tts2,irodori_tts,kale_tts,kitten_tts,kokoro_tts,kugelaudio,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr"
+# (seed_vc, soulx_singer) and voice isolator (voice_isolator); their dependencies (miocodec, omnivoice for reverb,
+# qwen3_forced_aligner) are linked by audio.cpp itself. moss holds moss_tts_local and moss_tts_nano. kitten_tts is e2a's
+# kitten_tts2 engine (KittenTTS 2 Mini); audio.cpp's kitten_tts2 family (the 1.7B KittenTTS 2) e2a runs in its own venv,
+# not here
+E2A_MODELS="breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,gigaedge_tts,higgs_audio_tts,index_tts2,irodori_tts,kale_tts,kitten_tts,kokoro_tts,kugelaudio,libra_tts,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,reverb,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr"
 case "$MODELS" in
   full) MODEL_FLAGS="-DAUDIOCPP_MODEL_SET=full";;
   e2a) MODEL_FLAGS="-DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS=$E2A_MODELS";;
   *) MODEL_FLAGS="-DAUDIOCPP_MODEL_SET=custom -DAUDIOCPP_MODELS=${MODELS// /}";;
+esac
+# gigaedge_tts compiles in the GigaEdge SDK's text stage (MIT): its license goes in the packages that have it
+GIGAEDGE=0
+case "$MODELS" in
+  full) GIGAEDGE=1;;
+  e2a) case ",$E2A_MODELS," in *,gigaedge_tts,*) GIGAEDGE=1;; esac;;
+  *) M="${MODELS// /}"; case ",${M//;/,}," in *,gigaedge_tts,*) GIGAEDGE=1;; esac;;
 esac
 # uv and zig keep their caches under XDG_CACHE_HOME (or UV_CACHE_DIR / ZIG_GLOBAL_CACHE_DIR). If one of those points
 # to a folder this user cannot write (e.g. a /dev/shm/.cache created by an earlier root run), use ~/.cache instead
@@ -245,11 +253,13 @@ pack(){ # $1 target, $2 OS (linux/macos); the folder audiocpp-server-<target>/ h
   cp -R model_specs "$d/"
   cp LICENSE "$d/LICENSE"
   cp external/ggml/LICENSE "$d/LICENSE-ggml"
+  [ "$GIGAEDGE" = 1 ] && cp src/community_models/gigaedge_tts/THIRD_PARTY_NOTICES.md "$d/LICENSE-gigaedge"
   {
     echo "audio.cpp $TAG (0xShug0 / ShugoAI LLC), Apache License 2.0, see LICENSE"
     echo "ggml: MIT License, see LICENSE-ggml"
     echo "cpp-httplib (Yuji Hirose), cJSON (Dave Gamble), libyaml (Kirill Simonov, Ingy dot Net), utf8proc: MIT License"
     echo "sentencepiece (Google): Apache License 2.0"
+    [ "$GIGAEDGE" = 1 ] && echo "GigaEdge SDK text stage (Giga), in gigaedge_tts: MIT License, see LICENSE-gigaedge"
     case "$t" in linux-x64-cpu-*|linux-x64-vulkan) echo "Built with zig (LLVM libc++, Apache-2.0 WITH LLVM-exception)";; esac
     case "$t" in
       macos-*-vulkan) echo "lib/: Vulkan loader and MoltenVK (LunarG Vulkan SDK, Khronos), Apache License 2.0";;

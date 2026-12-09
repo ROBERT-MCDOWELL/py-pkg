@@ -22,7 +22,7 @@ Orin get their GPU through linux-aarch64-vulkan (JetPack's Vulkan driver), else 
 JetPack 6 for jetson6-sm87).
 
 Windows x64 needs nothing: audio.cpp's own CPU, Vulkan and CUDA 12.4 / 13.3 packages (with their cudart zips) cover it.
-Windows arm64 has no audio.cpp package (their releases, up to v0.9.5, are Windows x64 only): `build-audiocpp.cmd` builds
+Windows arm64 has no audio.cpp package (their releases, up to v0.9.8, are Windows x64 only): `build-audiocpp.cmd` builds
 it natively on a Windows arm64 machine with Visual Studio's ARM64 clang-cl (ggml takes no MSVC for its ARM code), the
 LunarG arm64 Vulkan SDK for the Vulkan one, and the static C runtime (system DLLs only). It fixes a NEON macro of
 audio.cpp's ggml that clang-cl builds wrongly (`ggml_vld1q_u32`, the MSVC form, `{a, c, 0, 0}` instead of
@@ -31,8 +31,14 @@ audio.cpp's ggml that clang-cl builds wrongly (`ggml_vld1q_u32`, the MSVC form, 
 
 What every package has: `audiocpp_server` (static, only libc/libm/libdl on Linux, system DLLs on Windows, no OpenMP,
 no OpenSSL), the CUDA runtime, cuBLAS and cuFFT in `lib/` for the CUDA ones (driver only for users), `model_specs/`,
-`LICENSE`, `LICENSE-ggml`, `NOTICE`. By default only the model families e2a uses are compiled in (`--models e2a`, half
-the build); `--models full` builds every family.
+`LICENSE`, `LICENSE-ggml`, `NOTICE`, and `LICENSE-gigaedge` when `gigaedge_tts` is compiled in (the default). By default
+only the model families e2a uses are compiled in (`--models e2a`, half the build); `--models full` builds every family.
+
+The e2a model set is `E2A_MODELS` in both scripts (37 families, audio.cpp links their dependencies `miocodec`,
+`omnivoice` and `qwen3_forced_aligner` itself). v0.9.8 adds
+[GigaEdge TTS](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/gigaedge_tts.md) (`gigaedge_tts`),
+[Libra-TTS](https://github.com/0xShug0/audio.cpp/blob/main/docs/community_models/libra_tts.md) (`libra_tts`) and
+[Reverb-TTS](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/reverb.md) (`reverb`, with `omnivoice`).
 
 ## Build and publish
 
@@ -54,13 +60,13 @@ build-audiocpp.cmd --only windows-arm64-cpu-v82
 
 Then upload `audio.cpp\audiocpp-server-windows-arm64-*.zip` the same way.
 
-Both scripts build audio.cpp v0.9.7 by default; `--tag` must match e2a's `audiocpp_version` (lib/conf_models.py). An
+Both scripts build audio.cpp v0.9.8 by default; `--tag` must match e2a's `audiocpp_version` (lib/conf_models.py). An
 existing source tree is moved to `--tag` (local changes dropped): a tree from an earlier release is not rebuilt as is.
 Once a package is uploaded, remove `"enabled": False` from its entry in e2a's `audiocpp_packages`; e2a downloads it
 once per URL.
 
 Jetson packages use JetPack's own CUDA libraries (nothing bundled).
 
-Licenses: audio.cpp Apache-2.0, ggml MIT, cpp-httplib / cJSON / libyaml / utf8proc MIT, sentencepiece Apache-2.0; the
-CUDA libraries are redistributed under the NVIDIA CUDA Toolkit EULA, the Mac Vulkan loader and MoltenVK under
-Apache-2.0 (LunarG Vulkan SDK).
+Licenses: audio.cpp Apache-2.0, ggml MIT, cpp-httplib / cJSON / libyaml / utf8proc MIT, sentencepiece Apache-2.0, the
+GigaEdge SDK text stage of gigaedge_tts MIT; the CUDA libraries are redistributed under the NVIDIA CUDA Toolkit EULA,
+the Mac Vulkan loader and MoltenVK under Apache-2.0 (LunarG Vulkan SDK).

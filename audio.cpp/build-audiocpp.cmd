@@ -7,7 +7,7 @@ rem C++ environment itself (vswhere + vcvarsall). Linux and macOS: build-audiocp
 rem options, --list for this machine.
 setlocal EnableExtensions DisableDelayedExpansion
 rem the audio.cpp release, = e2a's audiocpp_version (lib/conf_models.py), the same default as build-audiocpp.sh
-if not defined TAG set "TAG=v0.9.7"
+if not defined TAG set "TAG=v0.9.8"
 if not defined SRC set "SRC=%CD%\audio.cpp"
 if not defined TOOLS set "TOOLS=%CD%\audiocpp-tools"
 if not defined JOBS set "JOBS=%NUMBER_OF_PROCESSORS%"
@@ -60,13 +60,21 @@ set "VER=%TAG%"
 if /i "%TAG:~0,1%"=="v" set "VER=%TAG:~1%"
 rem the model families compiled in, as in build-audiocpp.sh: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr),
 rem its voice conversion (seed_vc, soulx_singer) and voice isolator (voice_isolator); their dependencies (miocodec,
-rem qwen3_forced_aligner) are linked by audio.cpp itself. moss holds moss_tts_local and moss_tts_nano. kitten_tts is
-rem e2a's kitten_tts2 engine (KittenTTS 2 Mini); audio.cpp's kitten_tts2 family (the 1.7B KittenTTS 2) e2a runs in its
-rem own venv, not here
-set "E2A_MODELS=breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,higgs_audio_tts,index_tts2,irodori_tts,kale_tts,kitten_tts,kokoro_tts,kugelaudio,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr"
+rem omnivoice for reverb, qwen3_forced_aligner) are linked by audio.cpp itself. moss holds moss_tts_local and
+rem moss_tts_nano. kitten_tts is e2a's kitten_tts2 engine (KittenTTS 2 Mini); audio.cpp's kitten_tts2 family (the 1.7B
+rem KittenTTS 2) e2a runs in its own venv, not here
+set "E2A_MODELS=breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,gigaedge_tts,higgs_audio_tts,index_tts2,irodori_tts,kale_tts,kitten_tts,kokoro_tts,kugelaudio,libra_tts,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,reverb,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr"
 set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=custom "-DAUDIOCPP_MODELS=%MODELS: =%""
 if /i "%MODELS%"=="e2a" set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=custom "-DAUDIOCPP_MODELS=%E2A_MODELS%""
 if /i "%MODELS%"=="full" set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=full"
+rem gigaedge_tts compiles in the GigaEdge SDK's text stage (MIT): its license goes in the packages that have it. SEL is
+rem the list with commas around it; the substitution drops ",gigaedge_tts," when it is there
+set "GIGAEDGE=0"
+set "SEL=,%MODELS: =%,"
+if /i "%MODELS%"=="e2a" set "SEL=,%E2A_MODELS%,"
+set "SEL=%SEL:;=,%"
+if /i "%MODELS%"=="full" set "GIGAEDGE=1"
+if /i not "%SEL:,gigaedge_tts,=%"=="%SEL%" set "GIGAEDGE=1"
 for %%r in ("%SRC%") do set "SRC=%%~fr"
 for %%r in ("%TOOLS%") do set "TOOLS=%%~fr"
 call :vs_env
@@ -90,7 +98,7 @@ echo.
 echo Options                     [environment variable]   default
 echo   -l, --list                what this machine can build now, nothing built
 echo   --only "T1 T2"            build these targets only     [ONLY]      every target
-echo   --tag vX.Y.Z              audio.cpp release to build, = e2a's audiocpp_version  [TAG]   v0.9.7
+echo   --tag vX.Y.Z              audio.cpp release to build, = e2a's audiocpp_version  [TAG]   v0.9.8
 echo   --src DIR                 audio.cpp tree, cloned if missing, else moved to --tag (local changes dropped)
 echo                                                          [SRC]       .\audio.cpp
 echo   --tools DIR               build venv                   [TOOLS]     .\audiocpp-tools
@@ -246,10 +254,12 @@ rem compiled in (AUDIOCPP_DEPLOYMENT_BUILD)
 xcopy /e /i /q /y "%SRC%\model_specs" "%D%\model_specs" >nul || exit /b 1
 copy /y "%SRC%\LICENSE" "%D%\LICENSE" >nul || exit /b 1
 copy /y "%SRC%\external\ggml\LICENSE" "%D%\LICENSE-ggml" >nul || exit /b 1
+if "%GIGAEDGE%"=="1" copy /y "%SRC%\src\community_models\gigaedge_tts\THIRD_PARTY_NOTICES.md" "%D%\LICENSE-gigaedge" >nul || exit /b 1
 > "%D%\NOTICE" echo audio.cpp %TAG% (0xShug0 / ShugoAI LLC), Apache License 2.0, see LICENSE
 >> "%D%\NOTICE" echo ggml: MIT License, see LICENSE-ggml
 >> "%D%\NOTICE" echo cpp-httplib (Yuji Hirose), cJSON (Dave Gamble), libyaml (Kirill Simonov, Ingy dot Net), utf8proc: MIT License
 >> "%D%\NOTICE" echo sentencepiece (Google): Apache License 2.0
+if "%GIGAEDGE%"=="1" >> "%D%\NOTICE" echo GigaEdge SDK text stage (Giga), in gigaedge_tts: MIT License, see LICENSE-gigaedge
 if exist "%D%.zip" del /q "%D%.zip"
 powershell -NoProfile -c "Compress-Archive -LiteralPath '%D%' -DestinationPath '%D%.zip' -CompressionLevel Optimal" || exit /b 1
 echo --- %T% DLLs the exe loads:
