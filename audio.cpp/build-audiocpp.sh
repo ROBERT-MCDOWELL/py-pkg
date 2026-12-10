@@ -31,7 +31,8 @@ Targets
                            2.31, + libvulkan.so.1. Its glslc (shaderc, ~270 files) and Vulkan headers are built /
                            fetched once in the container and kept in .tools-linux-aarch64-vulkan
     linux-aarch64-cuda13   ARM GPU servers, CUDA 13 (driver >= 580): T4 A100 A10 L40 H100 B200 RTX50 Orin Thor GB10
-    linux-aarch64-cuda12   same, CUDA 12.8 (driver >= 525), without Orin/Thor/GB10 (only with --only)
+    linux-aarch64-cuda12   same, CUDA 12.8 (driver >= 525), without Orin/Thor/GB10: the ARM servers still on a CUDA 12
+                           driver (R535 / R550 / R570), which cannot load linux-aarch64-cuda13
     no JetPack 5 CUDA package: audio.cpp needs CUDA 12 or newer (its CMake refuses JetPack 5's CUDA 11.4, whose nvcc
     fails on its kernels), so Xavier and JetPack 5 Orin get their GPU through linux-aarch64-vulkan (JetPack's own
     Vulkan driver), else the linux-aarch64 CPU package (Orin: JetPack 6 for jetson6-sm87)
@@ -208,10 +209,9 @@ if [ -n "${ONLY:-}" ]; then
     r=$(missing "$T"); [ -z "$r" ] || { echo "$T: $r"; exit 1; }
   done
 else
-  # default: every target of this machine that can be built now (linux-aarch64-cuda12 only on request)
+  # default: every target of this machine that can be built now
   ONLY=""
   for T in $ALL; do
-    [ "$T" = linux-aarch64-cuda12 ] && continue
     r=$(missing "$T")
     if [ -z "$r" ]; then ONLY="$ONLY $T"; else echo "skipping $T: $r"; fi
   done
