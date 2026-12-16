@@ -33,13 +33,17 @@ concurrency:
   cancel-in-progress: false
 env:
   # runner label of each target, the platform tag of its wheels, and their local tag (suffix, default vulkan). Windows
-  # targets are build-torch-vulkan.cmd's windows-<x64|arm64>-<vulkan|cpu|cuda>, e.g.
-  #   {"target": "windows-arm64-cuda", "runner": "<label>", "plat": "win_arm64", "suffix": "cu134"}
+  # targets are build-torch-vulkan.cmd's windows-<x64|arm64>-<vulkan|cpu|cuda>, built natively only: an x64 runner for
+  # windows-x64-*, an arm64 one for windows-arm64-*; cu134 is the script's CUDA 13.4 default
   TARGETS: >-
     [
       {"target": "linux-x86_64-vulkan", "runner": "node5", "plat": "manylinux_2_28_x86_64"},
       {"target": "linux-aarch64-vulkan", "runner": "node1000-gpu", "plat": "manylinux_2_28_aarch64"},
-      {"target": "macos-x86_64-vulkan", "runner": "mac-intel", "plat": "macosx_11_0_x86_64"}
+      {"target": "macos-x86_64-vulkan", "runner": "mac-intel", "plat": "macosx_11_0_x86_64"},
+      {"target": "windows-x64-vulkan", "runner": "win-x64", "plat": "win_amd64"},
+      {"target": "windows-arm64-vulkan", "runner": "win-arm64", "plat": "win_arm64"},
+      {"target": "windows-arm64-cpu", "runner": "win-arm64", "plat": "win_arm64", "suffix": "cpu"},
+      {"target": "windows-arm64-cuda", "runner": "win-arm64", "plat": "win_arm64", "suffix": "cu134"}
     ]
   PYS: '3.12'
 jobs:
@@ -114,6 +118,21 @@ jobs:
             done
             echo EOF
           } >> "$GITHUB_OUTPUT"
+      - name: published wheels reused
+        if: runner.os == 'Windows' && env.FORCE != 'true'
+        shell: powershell
+        run: |
+          # the wheels already published: into dist\TARGET, where build-torch-vulkan.cmd takes them instead of building them
+          $root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path $env:USERPROFILE 'py-pkg-build' }
+          $dist = Join-Path $root "torch\dist\$env:TARGET"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          foreach ($n in -split "$env:HAVE") {
+            $f = Join-Path $dist $n
+            if (Test-Path -LiteralPath $f) { continue }
+            curl.exe -fsSL -o "$f.part" "https://github.com/$env:REPO/releases/download/$($n.Split('-')[0])/$($n.Replace('+', '%2B'))"
+            if ($LASTEXITCODE -eq 0) { Move-Item -Force -LiteralPath "$f.part" -Destination $f; "published, reused: $n" } else { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath "$f.part" }
+          }
+          exit 0
       - id: build-windows
         if: runner.os == 'Windows'
         shell: cmd
