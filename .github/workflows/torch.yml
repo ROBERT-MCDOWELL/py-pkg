@@ -34,12 +34,14 @@ concurrency:
 env:
   # runner label of each target, the platform tag of its wheels, and their local tag (suffix, default vulkan). Windows
   # targets are build-torch-vulkan.cmd's windows-<x64|arm64>-<vulkan|cpu|cuda>, built natively only: an x64 runner for
-  # windows-x64-*, an arm64 one for windows-arm64-*; cu134 is the script's CUDA 13.4 default
+  # windows-x64-*, an arm64 one for windows-arm64-*; cu134 is the script's CUDA 13.4 default. On macOS e2a takes the
+  # +vulkan torch ahead of MPS once its version's wheel is here (MPS stays enabled in it)
   TARGETS: >-
     [
       {"target": "linux-x86_64-vulkan", "runner": "node5", "plat": "manylinux_2_28_x86_64"},
       {"target": "linux-aarch64-vulkan", "runner": "node1000-gpu", "plat": "manylinux_2_28_aarch64"},
       {"target": "macos-x86_64-vulkan", "runner": "mac-intel", "plat": "macosx_11_0_x86_64"},
+      {"target": "macos-arm64-vulkan", "runner": "mac-arm64", "plat": "macosx_11_0_arm64"},
       {"target": "windows-x64-vulkan", "runner": "win-x64", "plat": "win_amd64"},
       {"target": "windows-arm64-vulkan", "runner": "win-arm64", "plat": "win_arm64"},
       {"target": "windows-arm64-cpu", "runner": "win-arm64", "plat": "win_arm64", "suffix": "cpu"},

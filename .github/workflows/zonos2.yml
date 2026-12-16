@@ -45,6 +45,7 @@ jobs:
           {"target": "linux-x64-vulkan", "runner": "node86"},
           {"target": "macos-x86_64", "runner": "mac-intel"},
           {"target": "macos-x86_64-vulkan", "runner": "mac-intel"},
+          {"target": "macos-arm64", "runner": "mac-arm64"},
           {"target": "windows-x64-cpu-avx2", "runner": "win-x64"},
           {"target": "windows-x64-cpu-sse42", "runner": "win-x64"},
           {"target": "windows-x64-vulkan", "runner": "win-x64"},
