@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+# The daily build workflows: what each target needs, judged on the release assets themselves.
+#   latest.py check audiocpp|zonos2|zonos3|torch    the $TARGETS whose asset is not upstream's newest version
+#   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
+#   latest.py prune FILE...                          after a torch upload: the other versions of each wheel deleted
+# A server package's version is the first line of its NOTICE (audio.cpp v0.9.8, zonos2.cpp v0.5.2, ZONOS3-Mini
+# <commit>), read once per sha256 and kept in its release's notes as a table; a wheel's version is in its name.
+# env: GH_TOKEN (gh), REPO (default $GITHUB_REPOSITORY), TARGETS (JSON list of {target, runner[, plat, suffix]}),
+#      VERSION (servers: a tag, zonos3 a full commit, instead of upstream's newest), TORCH / AUDIO / CODEC (torch),
+#      PYS (torch, default 3.12), FORCE=true (every target)
+import hashlib
+import http.client
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from typing import Optional
+
+REPO = os.environ.get('REPO') or os.environ.get('GITHUB_REPOSITORY') or 'ROBERT-MCDOWELL/py-pkg'
+FORCE = os.environ.get('FORCE', 'false') == 'true'
+PROJECTS = {
+    "audiocpp": dict(script="audio.cpp/build-audiocpp.sh", upstream="0xShug0/audio.cpp", flag="--tag", notice=r'^audio\.cpp (v\S+) '),
+    "zonos2": dict(script="zonos2/build-zonos2.sh", upstream="Zyphra/zonos2.cpp", flag="--tag", notice=r'^zonos2\.cpp (v\S+) '),
+    "zonos3": dict(script="zonos3/build-zonos3.sh", upstream="Zyphra/ZONOS3-Mini", flag="--commit", notice=r'ZONOS3-Mini ([0-9a-f]{40})\b'),
+}
+# what zonos3-server is built from: a ZONOS3-Mini commit that changes none of these is no new zonos3.cpp
+ZONOS3_PATHS = ['servers/ggml', 'third_party/zyphra-textnorm', 'model/src/zonos3/registries', 'servers/api/openapi.json']
+TORCH_PKGS = ['torch', 'torchaudio', 'torchcodec']
+HEADER = "Version of each asset, kept up to date by the daily build workflows (.github/workflows):\n\n| Asset | Version | sha256 |\n|---|---|---|\n"
+# a NOTICE the network kept us from reading: the target waits for the next check, a rebuild for a reset is hours
+UNREAD = 'unread'
+NETWORK = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError)
+ROW = re.compile(r'^\| (\S+) \| (\S+) \| ([0-9a-f]{64}) \|$')
+WHEEL = re.compile(r'^(?P<pkg>[a-z_]+)-(?P<ver>[^+-]+)\+(?P<suffix>[^-]+)-(?P<tags>.+)-(?P<plat>[^-]+)\.whl$')
+
+def gh(*args:str, check:bool=True, stdin:Optional[str]=None)->Optional[str]:
+    r = subprocess.run(['gh', *args], capture_output=True, text=True, input=stdin)
+    if r.returncode != 0:
+        if check:
+            sys.exit(f"gh {' '.join(args)}: {r.stderr.strip()}")
+        return None
+    return r.stdout
+
+def api(path:str, check:bool=True)->Optional[dict]:
+    r = gh('api', path, check=check)
+    return json.loads(r) if r else None
+
+def out(key:str, value:str)->None:
+    line = f"{key}={value}\n"
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+            f.write(line)
+    else:
+        print(line, end='')
+
+def summary(text:str)->None:
+    print(text)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+            f.write(text + '\n')
+
+def vkey(v:str)->tuple:
+    return tuple(int(x) for x in re.findall(r'\d+', v))
+
+def latest_tag(repo:str)->str:
+    return api(f"repos/{repo}/releases/latest")['tag_name']
+
+def release(tag:str)->Optional[dict]:
+    return api(f"repos/{REPO}/releases/tags/{tag}", check=False)
+
+def digest(asset:dict)->str:
+    return (asset.get('digest') or '').removeprefix('sha256:')
+
+def table(body:Optional[str])->dict:
+    rows = {}
+    for line in (body or '').splitlines():
+        m = ROW.match(line.strip())
+        if m:
+            rows[m[1]] = (m[2], m[3])
+    return rows
+
+def write_table(tag:str, rows:dict)->None:
+    body = HEADER + ''.join(f"| {n} | {v} | {s} |\n" for n, (v, s) in sorted(rows.items()))
+    gh('release', 'edit', tag, '--repo', REPO, '--notes-file', '-', stdin=body)
+
+class RangeFile(io.RawIOBase):
+    # a remote file read through HTTP ranges, for zipfile: it reads the central directory at the end and one member
+    def __init__(self, url:str):
+        with urllib.request.urlopen(urllib.request.Request(url, headers={'Range': 'bytes=0-0'}), timeout=60) as r:
+            self.url = r.geturl()
+            self.size = int(r.headers['Content-Range'].rsplit('/', 1)[-1])
+        self.pos = 0
+    def readable(self)->bool:
+        return True
+    def seekable(self)->bool:
+        return True
+    def tell(self)->int:
+        return self.pos
+    def seek(self, offset:int, whence:int=0)->int:
+        self.pos = [offset, self.pos + offset, self.size + offset][whence]
+        return self.pos
+    def read(self, n:int=-1)->bytes:
+        end = self.size if n is None or n < 0 else min(self.size, self.pos + n)
+        if end <= self.pos:
+            return b''
+        with urllib.request.urlopen(urllib.request.Request(self.url, headers={'Range': f"bytes={self.pos}-{end - 1}"}), timeout=60) as r:
+            data = r.read()
+        self.pos += len(data)
+        return data
+    def readinto(self, b)->int:
+        data = self.read(len(b))
+        b[:len(data)] = data
+        return len(data)
+
+def is_notice(name:str)->bool:
+    # <package>/NOTICE (or NOTICE at the top), with / or \ (zips made on Windows)
+    parts = name.replace('\\', '/').strip('/').split('/')
+    return parts[-1] == 'NOTICE' and len(parts) <= 2
+
+def notice_line(url:str, zipped:bool)->Optional[str]:
+    # the first line of the package's NOTICE. A .tar.gz is streamed up to it (anywhere in the archive: sometimes the
+    # whole download), a .zip read through ranges (a few KB)
+    if zipped:
+        with zipfile.ZipFile(RangeFile(url)) as z:
+            name = next((n for n in z.namelist() if is_notice(n)), None)
+            return z.read(name).decode(errors='replace').splitlines()[0] if name else None
+    with urllib.request.urlopen(url, timeout=120) as r, tarfile.open(fileobj=r, mode='r|gz') as t:
+        for m in t:
+            if m.isfile() and is_notice(m.name):
+                return t.extractfile(m).readline().decode(errors='replace')
+    return None
+
+def notice_version(project:str, asset:dict)->str:
+    # the asset's version, '?' (no NOTICE, not that project's, a broken archive: rebuilt) or UNREAD (network)
+    line = None
+    for attempt in range(3):
+        try:
+            line = notice_line(asset['browser_download_url'], asset['name'].endswith('.zip'))
+            break
+        except Exception as e:
+            print(f"{asset['name']}: NOTICE not read ({attempt + 1}/3): {type(e).__name__}: {e}")
+            if attempt == 2:
+                return UNREAD if isinstance(e, NETWORK) else '?'
+            time.sleep(30 * (attempt + 1))
+    m = re.search(PROJECTS[project]['notice'], line or '')
+    return m[1] if m else '?'
+
+def asset_versions(project:str, rel:Optional[dict])->dict:
+    # name -> version of every asset of the release: from the notes' table where its sha256 is still the asset's,
+    # else from its NOTICE, then the table written back
+    if not rel:
+        return {}
+    rows = table(rel.get('body'))
+    found = {}
+    todo = []
+    for a in rel['assets']:
+        row = rows.get(a['name'])
+        if row and row[1] == digest(a) and row[0] != '?':
+            found[a['name']] = row
+        else:
+            todo.append(a)
+    unread = []
+    def read(a:dict)->tuple:
+        return a['name'], (notice_version(project, a), digest(a))
+    with ThreadPoolExecutor(4) as ex:
+        for name, row in ex.map(read, todo):
+            print(f"read from its NOTICE: {name} {row[0]}")
+            if row[0] == UNREAD:
+                unread.append(name)
+            else:
+                found[name] = row
+    if found != rows and all(len(s) == 64 for _, s in found.values()):
+        write_table(rel['tag_name'], found)
+    return {n: v for n, (v, _) in found.items()} | {n: UNREAD for n in unread}
+
+def asset_name(project:str, target:str)->str:
+    return f"{project}-server-{target}.{'zip' if target.startswith('windows-') else 'tar.gz'}"
+
+def zonos3_latest()->str:
+    newest = []
+    for p in ZONOS3_PATHS:
+        c = api(f"repos/{PROJECTS['zonos3']['upstream']}/commits?path={p}&per_page=1")
+        if c:
+            newest.append((c[0]['commit']['committer']['date'], c[0]['sha']))
+    if not newest:
+        sys.exit("no commit found in ZONOS3-Mini")
+    return max(newest)[1]
+
+def outdated(project:str, have:Optional[str], version:str, explicit:bool, compared:dict)->bool:
+    if have == UNREAD:
+        return False
+    if not have or have == '?':
+        return True
+    if have == version:
+        return False
+    if explicit:
+        return True
+    if project == 'zonos3':
+        # the asset's commit behind upstream's (or upstream rewritten: diverged, or the commit gone), not ahead of it
+        if have not in compared:
+            c = api(f"repos/{PROJECTS['zonos3']['upstream']}/compare/{have}...{version}", check=False)
+            compared[have] = c['status'] if c else 'unknown'
+        return compared[have] in ('ahead', 'diverged', 'unknown')
+    return vkey(version) > vkey(have)
+
+def check_server(project:str)->None:
+    cfg = PROJECTS[project]
+    want = os.environ.get('VERSION', '').strip()
+    latest = zonos3_latest() if project == 'zonos3' else latest_tag(cfg['upstream'])
+    if project == 'zonos3':
+        version = want or latest
+        if not re.fullmatch(r'[0-9a-f]{40}', version):
+            sys.exit(f"zonos3 builds a full 40 character commit, not {version}")
+    else:
+        version = f"v{want.removeprefix('v')}" if want else latest
+    versions = asset_versions(project, release(project))
+    matrix = []
+    compared = {}
+    summary(f"### {project}: upstream's newest {latest}, building {version} where an asset is older\n\n| Target | Runner | Asset | Now | |\n|---|---|---|---|---|")
+    for t in json.loads(os.environ['TARGETS']):
+        name = asset_name(project, t['target'])
+        have = versions.get(name)
+        build = FORCE or outdated(project, have, version, bool(want), compared)
+        if build:
+            matrix.append(t)
+        state = 'build' if build else 'NOTICE unread (network), next check' if have == UNREAD else 'up to date'
+        summary(f"| {t['target']} | {t['runner']} | {name} | {have or 'not uploaded'} | {state} |")
+    out('script', cfg['script'])
+    out('flag', cfg['flag'])
+    out('version', version)
+    out('dir', version[:7] if project == 'zonos3' else version)
+    out('release', project)
+    out('matrix', json.dumps(matrix))
+    out('build', 'true' if matrix else 'false')
+
+def torch_vulkan(published:str)->str:
+    # the newest torch release that still has the Vulkan backend (build-torch-vulkan.sh stops on one without it)
+    rels = api("repos/pytorch/pytorch/releases?per_page=30")
+    tags = sorted((r['tag_name'][1:] for r in rels if not r['draft'] and not r['prerelease'] and re.fullmatch(r'v\d+\.\d+\.\d+', r['tag_name'])), key=vkey, reverse=True)
+    for t in tags:
+        if published and vkey(t) <= vkey(published):
+            break
+        if gh('api', f"repos/pytorch/pytorch/contents/aten/src/ATen/native/vulkan?ref=v{t}", '--silent', check=False) is not None:
+            return t
+        print(f"::warning::torch {t} has no Vulkan backend (aten/src/ATen/native/vulkan): not built")
+    if not published:
+        sys.exit("no torch release with the Vulkan backend found")
+    return published
+
+def check_torch()->None:
+    pys = os.environ.get('PYS', '3.12').split()
+    assets = {p: [a['name'] for a in (release(p) or {}).get('assets', [])] for p in TORCH_PKGS}
+    published = max((m['ver'] for m in map(WHEEL.match, assets['torch']) if m and m['suffix'] == 'vulkan'), key=vkey, default='')
+    vers = {
+        "torch": (os.environ.get('TORCH') or torch_vulkan(published)).removeprefix('v'),
+        "torchaudio": (os.environ.get('AUDIO') or latest_tag('pytorch/audio')).removeprefix('v'),
+        "torchcodec": (os.environ.get('CODEC') or latest_tag('meta-pytorch/torchcodec')).removeprefix('v'),
+    }
+    matrix = []
+    summary(f"### torch {vers['torch']}, torchaudio {vers['torchaudio']}, torchcodec {vers['torchcodec']} (newest +vulkan torch published: {published or 'none'}), python {' '.join(pys)}\n\n| Target | Runner | Not published | |\n|---|---|---|---|")
+    for t in json.loads(os.environ['TARGETS']):
+        suffix = t.get('suffix', 'vulkan')
+        have = set()
+        miss = []
+        for p in TORCH_PKGS:
+            for py in pys:
+                tag = 'cp' + py.replace('.', '')
+                # cpXY-cpXY, or py3-none (one wheel for every Python: torchaudio from 2.11.1, torchcodec from 1.0)
+                rx = re.compile(rf"^{p}-{re.escape(vers[p])}\+{re.escape(suffix)}-({tag}-{tag}|py3-none)-{re.escape(t['plat'])}\.whl$")
+                names = [n for n in assets[p] if rx.match(n)]
+                have.update(names)
+                if not names:
+                    miss.append(f"{p} {tag}")
+        build = FORCE or bool(miss)
+        if build:
+            matrix.append(t | dict(suffix=suffix, have=' '.join(sorted(have))))
+        summary(f"| {t['target']} | {t['runner']} | {', '.join(miss) or '-'} | {'build' if build else 'up to date'} |")
+    out('torch', vers['torch'])
+    out('audio', vers['torchaudio'])
+    out('codec', vers['torchcodec'])
+    out('matrix', json.dumps(matrix))
+    out('build', 'true' if matrix else 'false')
+
+def sha256(path:str)->str:
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+def record(project:str, version:str, files:list[str])->None:
+    # the table of the release as it is now (its assets, their digests), the uploaded files at their version
+    rel = release(project)
+    rows = table(rel.get('body'))
+    found = {}
+    for a in rel['assets']:
+        row = rows.get(a['name'])
+        found[a['name']] = row if row and row[1] == digest(a) else ('?', digest(a))
+    for f in files:
+        found[os.path.basename(f)] = (version, sha256(f))
+    write_table(project, found)
+
+def prune(files:list[str])->None:
+    # each uploaded wheel replaces its older versions: same package, local tag (+vulkan, +cpu, +cu134) and platform,
+    # every Python. The other local tags (+jetson5 ...), platforms and a newer version (a run pinned older) stay
+    for f in files:
+        m = WHEEL.match(os.path.basename(f))
+        if not m:
+            continue
+        for a in (release(m['pkg']) or {}).get('assets', []):
+            o = WHEEL.match(a['name'])
+            if o and o['pkg'] == m['pkg'] and o['suffix'] == m['suffix'] and o['plat'] == m['plat'] and vkey(o['ver']) < vkey(m['ver']):
+                print(f"{m['pkg']}: {a['name']} replaced by {os.path.basename(f)}, deleted")
+                gh('release', 'delete-asset', m['pkg'], a['name'], '--repo', REPO, '--yes')
+
+if __name__ == '__main__':
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd == 'check' and len(sys.argv) == 3 and sys.argv[2] == 'torch':
+        check_torch()
+    elif cmd == 'check' and len(sys.argv) == 3 and sys.argv[2] in PROJECTS:
+        check_server(sys.argv[2])
+    elif cmd == 'record' and len(sys.argv) > 4 and sys.argv[2] in PROJECTS:
+        record(sys.argv[2], sys.argv[3], sys.argv[4:])
+    elif cmd == 'prune':
+        prune(sys.argv[2:])
+    else:
+        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | prune FILE...")

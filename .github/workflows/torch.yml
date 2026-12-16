@@ -1,9 +1,9 @@
-# Daily: the Vulkan wheels (build-torch-vulkan.sh) of the newest torch that still has the Vulkan backend, the newest
-# torchaudio and the newest torchcodec, for every target below whose wheels are not in the torch / torchaudio /
-# torchcodec releases yet. Each target builds on its runner; a wheel already published is downloaded into dist/ and
-# reused instead of rebuilt; each target's new wheels are uploaded once it is built (versioned names, nothing replaced).
-# Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
-# ~/py-pkg-build). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
+# Daily: the wheels (build-torch-vulkan.sh, on Windows build-torch-vulkan.cmd) of the newest torch that still has the
+# Vulkan backend, the newest torchaudio and the newest torchcodec, for every target below whose wheels of those versions
+# are not in the torch / torchaudio / torchcodec releases yet. Each target builds on its runner; a wheel already
+# published is reused instead of rebuilt. Once uploaded, each new wheel replaces its older versions (same package,
+# local tag and platform). Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository
+# variable, default ~/py-pkg-build). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
 name: torch
 on:
   schedule:
@@ -30,7 +30,9 @@ concurrency:
   group: torch
   cancel-in-progress: false
 env:
-  # runner label of each target, and the platform tag of its wheels
+  # runner label of each target, the platform tag of its wheels, and their local tag (suffix, default vulkan). Windows
+  # targets are build-torch-vulkan.cmd's windows-<x64|arm64>-<vulkan|cpu|cuda>, e.g.
+  #   {"target": "windows-arm64-cuda", "runner": "<label>", "plat": "win_arm64", "suffix": "cu134"}
   TARGETS: >-
     [
       {"target": "linux-x86_64-vulkan", "runner": "node5", "plat": "manylinux_2_28_x86_64"},
@@ -56,7 +58,7 @@ jobs:
           AUDIO: ${{ inputs.torchaudio }}
           CODEC: ${{ inputs.torchcodec }}
           FORCE: ${{ inputs.force == true }}
-        run: bash .github/scripts/latest.sh torch
+        run: python3 .github/scripts/latest.py check torch
   build:
     needs: check
     if: needs.check.outputs.build == 'true'
@@ -68,56 +70,84 @@ jobs:
     runs-on: [self-hosted, "${{ matrix.runner }}"]
     # a whole torch build on an ARM board takes a day or more; a self-hosted job may run up to 5 days
     timeout-minutes: 4320
+    env:
+      TORCH: ${{ needs.check.outputs.torch }}
+      AUDIO: ${{ needs.check.outputs.audio }}
+      CODEC: ${{ needs.check.outputs.codec }}
+      TARGET: ${{ matrix.target }}
+      PLAT: ${{ matrix.plat }}
+      SUFFIX: ${{ matrix.suffix }}
+      HAVE: ${{ matrix.have }}
+      FORCE: ${{ inputs.force == true }}
+      REPO: ${{ github.repository }}
+      BUILD_ROOT: ${{ vars.BUILD_ROOT }}
+      JOBS: ${{ vars.BUILD_JOBS }}
     steps:
       - uses: actions/checkout@v4
       - id: build
-        env:
-          TORCH: ${{ needs.check.outputs.torch }}
-          AUDIO: ${{ needs.check.outputs.audio }}
-          CODEC: ${{ needs.check.outputs.codec }}
-          TARGET: ${{ matrix.target }}
-          PLAT: ${{ matrix.plat }}
-          FORCE: ${{ inputs.force == true }}
-          REPO: ${{ github.repository }}
-          BUILD_ROOT: ${{ vars.BUILD_ROOT }}
-          JOBS: ${{ vars.BUILD_JOBS }}
+        if: runner.os != 'Windows'
         run: |
           root="${BUILD_ROOT:-$HOME/py-pkg-build}/torch"
           dist="$root/dist/$TARGET"
           mkdir -p "$dist"
-          wheels=""
-          for py in $PYS; do
-            t="cp${py/./}"
-            for w in "torch-$TORCH" "torchaudio-$AUDIO" "torchcodec-$CODEC"; do
-              n="$w+vulkan-$t-$t-$PLAT.whl"
-              wheels="$wheels $n"
-              # published already: into dist/, where build-torch-vulkan.sh takes it instead of building it again
-              if [ "$FORCE" != true ] && [ ! -f "$dist/$n" ]; then
-                if curl -fsSL -o "$dist/$n.part" "https://github.com/$REPO/releases/download/${w%%-*}/${n//+/%2B}"; then mv "$dist/$n.part" "$dist/$n"; echo "published, reused: $n"; else rm -f "$dist/$n.part"; fi
-              fi
+          # the wheels already published: into dist/, where build-torch-vulkan.sh takes them instead of building them
+          if [ "$FORCE" != true ]; then
+            for n in $HAVE; do
+              [ -f "$dist/$n" ] && continue
+              pkg="${n%%-*}"
+              if curl -fsSL -o "$dist/$n.part" "https://github.com/$REPO/releases/download/$pkg/${n//+/%2B}"; then mv "$dist/$n.part" "$dist/$n"; echo "published, reused: $n"; else rm -f "$dist/$n.part"; fi
             done
-          done
+          fi
           force=""
           [ "$FORCE" = true ] && force=--force
-          bash pytorch/build-torch-vulkan.sh --torch="$TORCH" --torchaudio="$AUDIO" --torchcodec="$CODEC" --py="$PYS" --only="$TARGET" --root="$root" $force
-          # every wheel, torchcodec too (build-torch-vulkan.sh skips it without a usable FFmpeg): a missing one would
-          # otherwise come back as "not published" every day
-          for n in $wheels; do [ -f "$dist/$n" ] || { echo "::error::$n was not built"; exit 1; }; done
+          bash pytorch/build-torch-vulkan.sh --torch="$TORCH" --torchaudio="$AUDIO" --torchcodec="$CODEC" --py="$PYS" --suffix="$SUFFIX" --only="$TARGET" --root="$root" $force
+          # a wheel of every package, torchcodec too (build-torch-vulkan.sh skips it without a usable FFmpeg): a missing
+          # one would come back as not published on every run. cpXY-cpXY or py3-none
           {
             echo 'paths<<EOF'
-            for n in $wheels; do echo "$dist/$n"; done
+            for p in "torch-$TORCH" "torchaudio-$AUDIO" "torchcodec-$CODEC"; do
+              found="$(ls "$dist/$p+$SUFFIX-"*"-$PLAT.whl" 2>/dev/null || true)"
+              [ -n "$found" ] || { echo "::error::no $p+$SUFFIX $PLAT wheel in $dist" >&2; exit 1; }
+              echo "$found"
+            done
             echo EOF
           } >> "$GITHUB_OUTPUT"
+      - id: build-windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          set "ROOT=%BUILD_ROOT%"
+          if not defined ROOT set "ROOT=%USERPROFILE%\py-pkg-build"
+          set "ROOT=%ROOT%\torch"
+          rem an empty BUILD_JOBS: the script's own default
+          if "%JOBS%"=="" set "JOBS="
+          rem windows-<arch>-<backend>
+          for /f "tokens=3 delims=-" %%b in ("%TARGET%") do set "BACKEND=%%b"
+          set "FORCEFLAG="
+          if "%FORCE%"=="true" set "FORCEFLAG=--force"
+          call pytorch\build-torch-vulkan.cmd --torch %TORCH% --torchaudio %AUDIO% --torchcodec %CODEC% --py "%PYS%" --backend %BACKEND% --suffix %SUFFIX% --root "%ROOT%" %FORCEFLAG%
+          if errorlevel 1 exit /b 1
+          set "DIST=%ROOT%\dist\%TARGET%"
+          >>"%GITHUB_OUTPUT%" echo paths^<^<EOF
+          for %%p in (torch-%TORCH% torchaudio-%AUDIO% torchcodec-%CODEC%) do (
+            set "F="
+            for %%f in ("%DIST%\%%p+%SUFFIX%-*-%PLAT%.whl") do (
+              set "F=1"
+              >>"%GITHUB_OUTPUT%" echo %%~ff
+            )
+            if not defined F (echo ::error::no %%p+%SUFFIX% %PLAT% wheel in %DIST%& exit /b 1)
+          )
+          >>"%GITHUB_OUTPUT%" echo EOF
       - uses: actions/upload-artifact@v4
         with:
           name: torch-${{ matrix.target }}
-          path: ${{ steps.build.outputs.paths }}
+          path: ${{ steps.build.outputs.paths || steps.build-windows.outputs.paths }}
           if-no-files-found: error
           # wheels are zips already
           compression-level: 0
           retention-days: 3
   publish:
-    # the targets that built, even when another one failed: the wheels carry their version, nothing is mixed
+    # the targets that built, even when another one failed: the wheels carry their version
     needs: [check, build]
     if: ${{ !cancelled() && needs.check.outputs.build == 'true' }}
     runs-on: ubuntu-latest
@@ -126,23 +156,28 @@ jobs:
       GH_REPO: ${{ github.repository }}
       FORCE: ${{ inputs.force == true }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: torch-*
           path: wheels
           merge-multiple: true
-      - name: upload to the torch, torchaudio and torchcodec releases
+      - name: upload to the torch, torchaudio and torchcodec releases, the older versions deleted
         run: |
           shopt -s nullglob
           declare -A have
           for r in torch torchaudio torchcodec; do have[$r]="$(gh release view "$r" --json assets --jq '.assets[].name')"; done
+          new=()
           for w in wheels/*.whl; do
             n="$(basename "$w")"
             r="${n%%-*}"
             if [ "$FORCE" != true ] && grep -qxF "$n" <<<"${have[$r]}"; then
               echo "already in $r: $n"
-              continue
+            else
+              gh release upload "$r" --clobber "$w"
+              echo "- $r: $n" >> "$GITHUB_STEP_SUMMARY"
             fi
-            gh release upload "$r" --clobber "$w"
-            echo "- $r: $n" >> "$GITHUB_STEP_SUMMARY"
+            new+=("$w")
           done
+          # only once every wheel of the run is up: then each one replaces its older versions
+          [ ${#new[@]} -eq 0 ] || python3 .github/scripts/latest.py prune "${new[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

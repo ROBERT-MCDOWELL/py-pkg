@@ -1,6 +1,6 @@
-# Daily: once audio.cpp's newest release is newer than build-audiocpp.sh's default, builds every target below on its
-# runner, uploads the packages to the audiocpp release and moves the scripts' default to that release (server.yml).
-# Then e2a: audiocpp_own_version (lib/conf_models.py), so installs download the new packages.
+# Daily: every target below whose asset in the audiocpp release is older than audio.cpp's newest release is built on its
+# runner and uploaded over that asset (server.yml). Then e2a: audiocpp_own_version (lib/conf_models.py), so installs
+# download the new packages.
 name: audiocpp
 on:
   schedule:
@@ -11,12 +11,12 @@ on:
         description: audio.cpp tag to build instead of the newest release, e.g. v0.9.9
         default: ''
       force:
-        description: build and publish even when up to date
+        description: build and upload every target even when its asset is up to date
         type: boolean
         default: false
 permissions:
   contents: write
-# one run at a time, a newer one waits: never two builds of the same release
+# one run at a time, a newer one waits
 concurrency:
   group: audiocpp
   cancel-in-progress: false
@@ -27,7 +27,7 @@ jobs:
       project: audiocpp
       version: ${{ inputs.version || '' }}
       force: ${{ inputs.force == true }}
-      # runner label of each target (build-audiocpp.sh --list on a machine shows what it can build)
+      # runner label of each target (build-audiocpp.sh / .cmd --list shows what a machine can build)
       targets: >-
         [
           {"target": "jetson6-sm87", "runner": "node1000-gpu"},
