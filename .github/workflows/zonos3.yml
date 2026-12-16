@@ -28,7 +28,8 @@ jobs:
       project: zonos3
       version: ${{ inputs.version || '' }}
       force: ${{ inputs.force == true }}
-      # runner label of each target (build-zonos3.sh / .cmd --list shows what a machine can build)
+      # runner label of each target (build-zonos3.sh / .cmd --list shows what a machine can build). Windows: natively
+      # with build-zonos3.cmd, x64 on an x64 runner, arm64 on an arm64 one
       targets: >-
         [
           {"target": "jetson5-sm72-sm87", "runner": "node1000-gpu"},
@@ -44,5 +45,13 @@ jobs:
           {"target": "linux-x64-cpu-sse42", "runner": "node5"},
           {"target": "linux-x64-vulkan", "runner": "node86"},
           {"target": "macos-x86_64", "runner": "mac-intel"},
-          {"target": "macos-x86_64-vulkan", "runner": "mac-intel"}
+          {"target": "macos-x86_64-vulkan", "runner": "mac-intel"},
+          {"target": "windows-x64-cpu-avx2", "runner": "win-x64"},
+          {"target": "windows-x64-cpu-sse42", "runner": "win-x64"},
+          {"target": "windows-x64-vulkan", "runner": "win-x64"},
+          {"target": "windows-x64-cuda12", "runner": "win-x64"},
+          {"target": "windows-x64-cuda13", "runner": "win-x64"},
+          {"target": "windows-arm64-cpu", "runner": "win-arm64"},
+          {"target": "windows-arm64-cpu-v82", "runner": "win-arm64"},
+          {"target": "windows-arm64-vulkan", "runner": "win-arm64"}
         ]
