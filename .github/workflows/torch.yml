@@ -1,0 +1,148 @@
+# Daily: the Vulkan wheels (build-torch-vulkan.sh) of the newest torch that still has the Vulkan backend, the newest
+# torchaudio and the newest torchcodec, for every target below whose wheels are not in the torch / torchaudio /
+# torchcodec releases yet. Each target builds on its runner; a wheel already published is downloaded into dist/ and
+# reused instead of rebuilt; each target's new wheels are uploaded once it is built (versioned names, nothing replaced).
+# Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
+# ~/py-pkg-build). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
+name: torch
+on:
+  schedule:
+    - cron: '7 5 * * *'
+  workflow_dispatch:
+    inputs:
+      torch:
+        description: torch version instead of the newest with the Vulkan backend, e.g. 2.15.0
+        default: ''
+      torchaudio:
+        description: torchaudio version instead of the newest, e.g. 2.11.1
+        default: ''
+      torchcodec:
+        description: torchcodec version instead of the newest, e.g. 1.0.0
+        default: ''
+      force:
+        description: rebuild and upload every target even when its wheels are published
+        type: boolean
+        default: false
+permissions:
+  contents: write
+# one run at a time, a newer one waits
+concurrency:
+  group: torch
+  cancel-in-progress: false
+env:
+  # runner label of each target, and the platform tag of its wheels
+  TARGETS: >-
+    [
+      {"target": "linux-x86_64-vulkan", "runner": "node5", "plat": "manylinux_2_28_x86_64"},
+      {"target": "linux-aarch64-vulkan", "runner": "node1000-gpu", "plat": "manylinux_2_28_aarch64"},
+      {"target": "macos-x86_64-vulkan", "runner": "mac-intel", "plat": "macosx_11_0_x86_64"}
+    ]
+  PYS: '3.12'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.latest.outputs.build }}
+      matrix: ${{ steps.latest.outputs.matrix }}
+      torch: ${{ steps.latest.outputs.torch }}
+      audio: ${{ steps.latest.outputs.audio }}
+      codec: ${{ steps.latest.outputs.codec }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TORCH: ${{ inputs.torch }}
+          AUDIO: ${{ inputs.torchaudio }}
+          CODEC: ${{ inputs.torchcodec }}
+          FORCE: ${{ inputs.force == true }}
+        run: bash .github/scripts/latest.sh torch
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.matrix) }}
+    name: ${{ matrix.target }} (${{ matrix.runner }})
+    runs-on: [self-hosted, "${{ matrix.runner }}"]
+    # a whole torch build on an ARM board takes a day or more; a self-hosted job may run up to 5 days
+    timeout-minutes: 4320
+    steps:
+      - uses: actions/checkout@v4
+      - id: build
+        env:
+          TORCH: ${{ needs.check.outputs.torch }}
+          AUDIO: ${{ needs.check.outputs.audio }}
+          CODEC: ${{ needs.check.outputs.codec }}
+          TARGET: ${{ matrix.target }}
+          PLAT: ${{ matrix.plat }}
+          FORCE: ${{ inputs.force == true }}
+          REPO: ${{ github.repository }}
+          BUILD_ROOT: ${{ vars.BUILD_ROOT }}
+          JOBS: ${{ vars.BUILD_JOBS }}
+        run: |
+          root="${BUILD_ROOT:-$HOME/py-pkg-build}/torch"
+          dist="$root/dist/$TARGET"
+          mkdir -p "$dist"
+          wheels=""
+          for py in $PYS; do
+            t="cp${py/./}"
+            for w in "torch-$TORCH" "torchaudio-$AUDIO" "torchcodec-$CODEC"; do
+              n="$w+vulkan-$t-$t-$PLAT.whl"
+              wheels="$wheels $n"
+              # published already: into dist/, where build-torch-vulkan.sh takes it instead of building it again
+              if [ "$FORCE" != true ] && [ ! -f "$dist/$n" ]; then
+                if curl -fsSL -o "$dist/$n.part" "https://github.com/$REPO/releases/download/${w%%-*}/${n//+/%2B}"; then mv "$dist/$n.part" "$dist/$n"; echo "published, reused: $n"; else rm -f "$dist/$n.part"; fi
+              fi
+            done
+          done
+          force=""
+          [ "$FORCE" = true ] && force=--force
+          bash pytorch/build-torch-vulkan.sh --torch="$TORCH" --torchaudio="$AUDIO" --torchcodec="$CODEC" --py="$PYS" --only="$TARGET" --root="$root" $force
+          # every wheel, torchcodec too (build-torch-vulkan.sh skips it without a usable FFmpeg): a missing one would
+          # otherwise come back as "not published" every day
+          for n in $wheels; do [ -f "$dist/$n" ] || { echo "::error::$n was not built"; exit 1; }; done
+          {
+            echo 'paths<<EOF'
+            for n in $wheels; do echo "$dist/$n"; done
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torch-${{ matrix.target }}
+          path: ${{ steps.build.outputs.paths }}
+          if-no-files-found: error
+          # wheels are zips already
+          compression-level: 0
+          retention-days: 3
+  publish:
+    # the targets that built, even when another one failed: the wheels carry their version, nothing is mixed
+    needs: [check, build]
+    if: ${{ !cancelled() && needs.check.outputs.build == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FORCE: ${{ inputs.force == true }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: torch-*
+          path: wheels
+          merge-multiple: true
+      - name: upload to the torch, torchaudio and torchcodec releases
+        run: |
+          shopt -s nullglob
+          declare -A have
+          for r in torch torchaudio torchcodec; do have[$r]="$(gh release view "$r" --json assets --jq '.assets[].name')"; done
+          for w in wheels/*.whl; do
+            n="$(basename "$w")"
+            r="${n%%-*}"
+            if [ "$FORCE" != true ] && grep -qxF "$n" <<<"${have[$r]}"; then
+              echo "already in $r: $n"
+              continue
+            fi
+            gh release upload "$r" --clobber "$w"
+            echo "- $r: $n" >> "$GITHUB_STEP_SUMMARY"
+          done

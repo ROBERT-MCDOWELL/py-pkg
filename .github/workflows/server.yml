@@ -1,0 +1,149 @@
+# Check, build and publish of one native server package set (audiocpp, zonos2, zonos3), called by audiocpp.yml,
+# zonos2.yml and zonos3.yml:
+#   check    (GitHub-hosted) upstream's newest release against the default of the project's build-*.sh
+#   build    (self-hosted, one job per target, on the runner labelled as the caller says) build-*.sh --only <target>
+#   publish  (GitHub-hosted, only once every target is built) the packages into the release, then the scripts'
+#            default moved to the version built, committed to the branch the run is on
+# Sources and build trees stay on each runner in $BUILD_ROOT (repository variable, default ~/py-pkg-build), outside the
+# checkout: one tree per version, the older ones are removed. BUILD_JOBS (repository variable) sets the scripts' --jobs.
+name: server
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: audiocpp, zonos2 or zonos3
+        type: string
+        required: true
+      targets:
+        description: 'JSON list of {"target": "<build-*.sh target>", "runner": "<runner label>"}'
+        type: string
+        required: true
+      version:
+        description: tag (zonos3 a full commit) to build instead of upstream's newest
+        type: string
+        default: ''
+      force:
+        description: build and publish even when the scripts are up to date
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.latest.outputs.build }}
+      current: ${{ steps.latest.outputs.current }}
+      version: ${{ steps.latest.outputs.version }}
+      dir: ${{ steps.latest.outputs.dir }}
+      script: ${{ steps.latest.outputs.script }}
+      flag: ${{ steps.latest.outputs.flag }}
+      release: ${{ steps.latest.outputs.release }}
+      title: ${{ steps.latest.outputs.title }}
+      notes: ${{ steps.latest.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: bash .github/scripts/latest.sh "${{ inputs.project }}"
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.targets) }}
+    name: ${{ matrix.target }} (${{ matrix.runner }})
+    runs-on: [self-hosted, "${{ matrix.runner }}"]
+    # CUDA and Jetson targets take hours on an ARM board; a self-hosted job may run up to 5 days
+    timeout-minutes: 2880
+    steps:
+      - uses: actions/checkout@v4
+      - id: build
+        env:
+          PROJECT: ${{ inputs.project }}
+          TARGET: ${{ matrix.target }}
+          SCRIPT: ${{ needs.check.outputs.script }}
+          FLAG: ${{ needs.check.outputs.flag }}
+          VERSION: ${{ needs.check.outputs.version }}
+          DIR: ${{ needs.check.outputs.dir }}
+          BUILD_ROOT: ${{ vars.BUILD_ROOT }}
+          JOBS: ${{ vars.BUILD_JOBS }}
+        run: |
+          base="${BUILD_ROOT:-$HOME/py-pkg-build}/$PROJECT"
+          src="$base/$DIR"
+          mkdir -p "$base"
+          # a source tree per version (build-zonos2.sh builds an existing tree as it is, without moving it to --tag),
+          # the trees of older versions go
+          find "$base" -mindepth 1 -maxdepth 1 ! -name "$DIR" -exec rm -rf {} + || echo "::warning::could not remove every older tree in $base"
+          # CLEAN=1: build-<target> goes once packed (GBs each), the source tree stays for the next targets
+          CLEAN=1 bash "$SCRIPT" --only "$TARGET" "$FLAG" "$VERSION" --src "$src"
+          pkg="$src/$PROJECT-server-$TARGET.tar.gz"
+          [ -f "$pkg" ] || { echo "::error::$pkg was not built"; exit 1; }
+          echo "package=$pkg" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.project }}-${{ matrix.target }}
+          path: ${{ steps.build.outputs.package }}
+          if-no-files-found: error
+          # .tar.gz already
+          compression-level: 0
+          retention-days: 3
+  publish:
+    # every target or none: a release with packages of two versions would not match the version e2a records
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROJECT: ${{ inputs.project }}
+      CURRENT: ${{ needs.check.outputs.current }}
+      VERSION: ${{ needs.check.outputs.version }}
+      DIR: ${{ needs.check.outputs.dir }}
+      RELEASE: ${{ needs.check.outputs.release }}
+      TITLE: ${{ needs.check.outputs.title }}
+      NOTES: ${{ needs.check.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ inputs.project }}-*
+          path: packages
+          merge-multiple: true
+      - name: upload to the release
+        run: |
+          ls -l packages
+          gh release view "$RELEASE" >/dev/null 2>&1 || gh release create "$RELEASE" --title "$TITLE" --notes "$NOTES" --latest=false
+          gh release upload "$RELEASE" --clobber packages/*
+          gh release edit "$RELEASE" --notes "$NOTES"
+          # the packages of the project's release that no runner here builds (Windows: build-*.cmd, Apple Silicon)
+          built="$(ls packages)"
+          other="$(gh release view "$PROJECT" --json assets --jq '.assets[].name' 2>/dev/null | grep -vxF "$built" || true)"
+          {
+            echo "### $RELEASE: $VERSION"
+            sed 's/^/- /' <<<"$built"
+            if [ -n "$other" ]; then
+              echo
+              if [ "$RELEASE" = "$PROJECT" ]; then echo "Not built by this workflow, still the previous build in $RELEASE:"; else echo "Not built by this workflow, not in $RELEASE yet:"; fi
+              sed 's/^/- /' <<<"$other"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: move the scripts' default to ${{ needs.check.outputs.dir }}
+        if: needs.check.outputs.version != needs.check.outputs.current
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          # on the branch as it is now (it may have moved during a build of hours), again if a push races
+          for _ in 1 2 3; do
+            git fetch -q --depth 1 origin "$GITHUB_REF_NAME"
+            git checkout -q -B "$GITHUB_REF_NAME" FETCH_HEAD
+            bash .github/scripts/bump.sh "$PROJECT" "$CURRENT" "$VERSION"
+            git diff --quiet && { echo "already at $VERSION"; exit 0; }
+            git commit -qam "$PROJECT: $DIR by default, its packages are in the $RELEASE release"
+            git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep 15
+          done
+          exit 1

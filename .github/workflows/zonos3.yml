@@ -1,0 +1,49 @@
+# Daily: once ZONOS3-Mini has a commit that changes zonos3.cpp (servers/ggml and what it embeds) after build-zonos3.sh's
+# default, builds every target below on its runner, uploads the packages to a new zonos3-<short commit> release and
+# moves the scripts' default to that commit (server.yml). The zonos3 release e2a uses now stays as it is.
+# Then e2a: commit, the Zyphra/ZONOS3-Mini weights revision of the same day and the package URLs of
+# default_engine_settings['zonos3'] together (zonos3/README.md, "Moving to a newer ZONOS3-Mini commit").
+name: zonos3
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: full ZONOS3-Mini commit to build instead of the newest one
+        default: ''
+      force:
+        description: build and publish even when up to date
+        type: boolean
+        default: false
+permissions:
+  contents: write
+# one run at a time, a newer one waits: never two builds of the same release
+concurrency:
+  group: zonos3
+  cancel-in-progress: false
+jobs:
+  zonos3:
+    uses: ./.github/workflows/server.yml
+    with:
+      project: zonos3
+      version: ${{ inputs.version || '' }}
+      force: ${{ inputs.force == true }}
+      # runner label of each target (build-zonos3.sh --list on a machine shows what it can build)
+      targets: >-
+        [
+          {"target": "jetson5-sm72-sm87", "runner": "node1000-gpu"},
+          {"target": "jetson6-sm87", "runner": "node1000-gpu"},
+          {"target": "jetson7-sm87-sm110", "runner": "node1000-gpu"},
+          {"target": "linux-aarch64", "runner": "node1000-gpu"},
+          {"target": "linux-aarch64-v82", "runner": "node1000-gpu"},
+          {"target": "linux-aarch64-cuda13", "runner": "node1000-gpu"},
+          {"target": "linux-aarch64-cuda12", "runner": "node1000-gpu"},
+          {"target": "linux-x64-cuda12", "runner": "node117"},
+          {"target": "linux-x64-cuda13", "runner": "node121"},
+          {"target": "linux-x64-cpu-avx2", "runner": "node5"},
+          {"target": "linux-x64-cpu-sse42", "runner": "node5"},
+          {"target": "linux-x64-vulkan", "runner": "node86"},
+          {"target": "macos-x86_64", "runner": "mac-intel"},
+          {"target": "macos-x86_64-vulkan", "runner": "mac-intel"}
+        ]
