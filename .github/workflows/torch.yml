@@ -1,9 +1,11 @@
 # Daily: the wheels (build-torch-vulkan.sh, on Windows build-torch-vulkan.cmd) of the newest torch that still has the
 # Vulkan backend, the newest torchaudio and the newest torchcodec, for every target below whose wheels of those versions
 # are not in the torch / torchaudio / torchcodec releases yet. Each target builds on its runner; a wheel already
-# published is reused instead of rebuilt. Once uploaded, each new wheel replaces its older versions (same package,
-# local tag and platform). Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository
-# variable, default ~/py-pkg-build). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
+# published is reused instead of rebuilt; new wheels are added next to the others. Every day, an older version of a
+# wheel (same package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest
+# release, no longer installs it; while it does, or e2a cannot be read, it stays. Sources, build tools and wheels stay
+# on each runner in $BUILD_ROOT/torch (repository variable, default ~/py-pkg-build). BUILD_JOBS (repository variable)
+# sets --jobs, default: CPU threads capped by RAM.
 name: torch
 on:
   schedule:
@@ -162,12 +164,11 @@ jobs:
           pattern: torch-*
           path: wheels
           merge-multiple: true
-      - name: upload to the torch, torchaudio and torchcodec releases, the older versions deleted
+      - name: upload to the torch, torchaudio and torchcodec releases, next to the other versions
         run: |
           shopt -s nullglob
           declare -A have
           for r in torch torchaudio torchcodec; do have[$r]="$(gh release view "$r" --json assets --jq '.assets[].name')"; done
-          new=()
           for w in wheels/*.whl; do
             n="$(basename "$w")"
             r="${n%%-*}"
@@ -177,7 +178,20 @@ jobs:
               gh release upload "$r" --clobber "$w"
               echo "- $r: $n" >> "$GITHUB_STEP_SUMMARY"
             fi
-            new+=("$w")
           done
-          # only once every wheel of the run is up: then each one replaces its older versions
-          [ ${#new[@]} -eq 0 ] || python3 .github/scripts/latest.py prune "${new[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  prune:
+    # every day, built or not: the older versions of each target's wheels that e2a no longer installs
+    needs: [check, publish]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.publish.result != 'failure' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: older wheels e2a no longer uses, deleted
+        run: |
+          set -o pipefail
+          echo "### older wheels" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/latest.py prune | tee -a "$GITHUB_STEP_SUMMARY"

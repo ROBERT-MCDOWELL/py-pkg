@@ -10,13 +10,14 @@ targets on the self-hosted runners and uploads them here:
 | `audiocpp` | 0xShug0/audio.cpp releases | `audiocpp`, each asset overwritten |
 | `zonos2` | Zyphra/zonos2.cpp releases | `zonos2`, each asset overwritten |
 | `zonos3` | Zyphra/ZONOS3-Mini commits that change zonos3.cpp | `zonos3`, each asset overwritten |
-| `torch` | pytorch, audio, torchcodec releases (torch: the newest with the Vulkan backend) | `torch`, `torchaudio`, `torchcodec`: the new wheels, their older versions deleted |
+| `torch` | pytorch, audio, torchcodec releases (torch: the newest with the Vulkan backend) | `torch`, `torchaudio`, `torchcodec`: the new wheels added; an older one deleted once e2a no longer installs it |
 
 The version of a server package is the first line of its `NOTICE`; the workflows read it once per asset and keep it with
 the asset's sha256 in the release notes, so an asset uploaded by hand is read again; one the network keeps from being
-read waits for the next check, one without a readable `NOTICE` is rebuilt. A wheel's version is its name. A target that
-fails keeps its asset and is built again the next day. Each workflow also runs by hand (Actions, Run workflow) with a
-version or `force`.
+read waits for the next check, one without a readable `NOTICE` is rebuilt. A wheel's version is its name; an older
+version of a wheel (same package, local tag and platform) stays as long as ebook2audiobook's `torch_matrix`, on its
+default branch or its latest release, installs it, and while e2a cannot be read. A target that fails keeps its asset
+and is built again the next day. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
 
 Runners: each one carries its name as a label; which target builds where is the `targets` list of each workflow (Windows
 targets build with the `.cmd` scripts). The Docker targets call `sudo docker` unless the runner runs as root. Sources

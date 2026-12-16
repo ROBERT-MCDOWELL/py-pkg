@@ -2,12 +2,13 @@
 # The daily build workflows: what each target needs, judged on the release assets themselves.
 #   latest.py check audiocpp|zonos2|zonos3|torch    the $TARGETS whose asset is not upstream's newest version
 #   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
-#   latest.py prune FILE...                          after a torch upload: the other versions of each wheel deleted
+#   latest.py prune                                  torch: each $TARGETS wheel's older versions deleted, unless e2a uses them
 # A server package's version is the first line of its NOTICE (audio.cpp v0.9.8, zonos2.cpp v0.5.2, ZONOS3-Mini
 # <commit>), read once per sha256 and kept in its release's notes as a table; a wheel's version is in its name.
 # env: GH_TOKEN (gh), REPO (default $GITHUB_REPOSITORY), TARGETS (JSON list of {target, runner[, plat, suffix]}),
 #      VERSION (servers: a tag, zonos3 a full commit, instead of upstream's newest), TORCH / AUDIO / CODEC (torch),
 #      PYS (torch, default 3.12), FORCE=true (every target)
+import ast
 import hashlib
 import http.client
 import io
@@ -17,6 +18,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -34,6 +36,10 @@ PROJECTS = {
 # what zonos3-server is built from: a ZONOS3-Mini commit that changes none of these is no new zonos3.cpp
 ZONOS3_PATHS = ['servers/ggml', 'third_party/zyphra-textnorm', 'model/src/zonos3/registries', 'servers/api/openapi.json']
 TORCH_PKGS = ['torch', 'torchaudio', 'torchcodec']
+# ebook2audiobook installs its torch / torchaudio / torchcodec of some local tags (+vulkan, +jetson7 ...) from these releases
+E2A = 'DrewThomasson/ebook2audiobook'
+# a wheel named in e2a's files: torchaudio-2.3.1+jetson5, torch-2.14.1%2Bvulkan-...
+E2A_WHEEL = re.compile(r'\b(?P<pkg>torch|torchaudio|torchcodec)-(?P<ver>\d[\w.]*?)(?:\+|%2B)(?P<tag>[a-z][a-z0-9.]*[a-z0-9])')
 HEADER = "Version of each asset, kept up to date by the daily build workflows (.github/workflows):\n\n| Asset | Version | sha256 |\n|---|---|---|\n"
 # a NOTICE the network kept us from reading: the target waits for the next check, a rebuild for a reset is hours
 UNREAD = 'unread'
@@ -308,18 +314,97 @@ def record(project:str, version:str, files:list[str])->None:
         found[os.path.basename(f)] = (version, sha256(f))
     write_table(project, found)
 
-def prune(files:list[str])->None:
-    # each uploaded wheel replaces its older versions: same package, local tag (+vulkan, +cpu, +cu134) and platform,
-    # every Python. The other local tags (+jetson5 ...), platforms and a newer version (a run pinned older) stay
-    for f in files:
-        m = WHEEL.match(os.path.basename(f))
-        if not m:
-            continue
-        for a in (release(m['pkg']) or {}).get('assets', []):
-            o = WHEEL.match(a['name'])
-            if o and o['pkg'] == m['pkg'] and o['suffix'] == m['suffix'] and o['plat'] == m['plat'] and vkey(o['ver']) < vkey(m['ver']):
-                print(f"{m['pkg']}: {a['name']} replaced by {os.path.basename(f)}, deleted")
-                gh('release', 'delete-asset', m['pkg'], a['name'], '--repo', REPO, '--yes')
+def const(node:Optional[ast.AST])->Optional[str]:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+def e2a_tree(root:str)->set:
+    # (pkg, version, local tag) of every py-pkg wheel the e2a checkout at root installs: per torch_matrix row, torch
+    # 'last', torchaudio its 'audio' or 'last' clamped to torchaudio_max (DeviceInstaller.torchaudio_version), torchcodec
+    # 'codec'; and every wheel its files name. Parsed, never run. Empty: no torch_matrix found
+    used = set()
+    matrix = {}
+    audio_max = set()
+    for top, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != '.git']
+        for f in files:
+            path = os.path.join(top, f)
+            if not os.path.isfile(path) or os.path.getsize(path) > 4 << 20:
+                continue
+            with open(path, 'rb') as fh:
+                text = fh.read().decode(errors='ignore')
+            used.update((m['pkg'], m['ver'], m['tag']) for m in E2A_WHEEL.finditer(text))
+            if not f.endswith('.py'):
+                continue
+            try:
+                nodes = ast.walk(ast.parse(text))
+            except (SyntaxError, ValueError):
+                continue
+            for n in nodes:
+                if isinstance(n, ast.Assign):
+                    names, value = [t.id for t in n.targets if isinstance(t, ast.Name)], n.value
+                elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name):
+                    names, value = [n.target.id], n.value
+                else:
+                    continue
+                if 'torchaudio_max' in names and const(value):
+                    audio_max.add(const(value))
+                if 'torch_matrix' in names and isinstance(value, ast.Dict):
+                    for k, v in zip(value.keys, value.values):
+                        if const(k) and isinstance(v, ast.Dict):
+                            matrix[const(k)] = {const(a): const(b) for a, b in zip(v.keys, v.values) if const(a) and const(b)}
+    if not matrix:
+        return set()
+    for tag, row in matrix.items():
+        last = row.get('last')
+        if last:
+            used.add(('torch', last, tag))
+            for m in audio_max or {last}:
+                used.add(('torchaudio', m if vkey(last)[:3] > vkey(m)[:3] else last, tag))
+        if row.get('audio'):
+            used.add(('torchaudio', row['audio'], tag))
+        if row.get('codec'):
+            used.add(('torchcodec', row['codec'], tag))
+    return used
+
+def e2a_used()->Optional[set]:
+    # the wheels e2a installs from its default branch or its latest release. None: one of them not read, then nothing
+    # can be known unused
+    rel = api(f"repos/{E2A}/releases/latest", check=False)
+    if not rel or not rel.get('tag_name'):
+        print(f"::warning::{E2A}: latest release not found, no wheel deleted")
+        return None
+    used = set()
+    for ref in ('', rel['tag_name']):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run(['git', 'clone', '-q', '--depth', '1', *(['--branch', ref] if ref else []), f"https://github.com/{E2A}", d], capture_output=True, text=True)
+            found = e2a_tree(d) if r.returncode == 0 else set()
+        if not found:
+            print(f"::warning::{E2A} {ref or 'default branch'}: {' '.join(r.stderr.split()) or 'no torch_matrix found'}, no wheel deleted")
+            return None
+        print(f"{E2A} {ref or 'default branch'}: {len(found)} wheels in use")
+        used |= found
+    return used
+
+def prune()->None:
+    # per $TARGETS local tag and platform, each package's versions older than its newest published one: deleted unless
+    # e2a (default branch or latest release) installs them. Other local tags (+jetson5, +cpu ...) and platforms stay
+    used = e2a_used()
+    if used is None:
+        return
+    lanes = {(t.get('suffix', 'vulkan'), t['plat']) for t in json.loads(os.environ['TARGETS'])}
+    for p in TORCH_PKGS:
+        wheels = [(a['name'], m) for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['pkg'] == p]
+        for suffix, plat in sorted(lanes):
+            lane = [(n, m) for n, m in wheels if m['suffix'] == suffix and m['plat'] == plat]
+            newest = max((m['ver'] for _, m in lane), key=vkey, default=None)
+            for name, m in lane:
+                if vkey(m['ver']) >= vkey(newest):
+                    continue
+                if (p, m['ver'], suffix) in used:
+                    print(f"- {p}: {name} kept, e2a installs {m['ver']}+{suffix}")
+                    continue
+                print(f"- {p}: {name} deleted, {newest}+{suffix} published and e2a does not use {m['ver']}")
+                gh('release', 'delete-asset', p, name, '--repo', REPO, '--yes')
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
@@ -329,7 +414,7 @@ if __name__ == '__main__':
         check_server(sys.argv[2])
     elif cmd == 'record' and len(sys.argv) > 4 and sys.argv[2] in PROJECTS:
         record(sys.argv[2], sys.argv[3], sys.argv[4:])
-    elif cmd == 'prune':
-        prune(sys.argv[2:])
+    elif cmd == 'prune' and len(sys.argv) == 2:
+        prune()
     else:
-        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | prune FILE...")
+        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | prune")
