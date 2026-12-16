@@ -3,6 +3,7 @@
 #   latest.py check audiocpp|zonos2|zonos3|torch    the $TARGETS whose asset is not upstream's newest version
 #   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
 #   latest.py prune                                  torch: each $TARGETS wheel's older versions deleted, unless e2a uses them
+#   latest.py ready                                  torch: can e2a's vulkan row move to the newest +vulkan torch published
 # A server package's version is the first line of its NOTICE (audio.cpp v0.9.8, zonos2.cpp v0.5.2, ZONOS3-Mini
 # <commit>), read once per sha256 and kept in its release's notes as a table; a wheel's version is in its name.
 # env: GH_TOKEN (gh), REPO (default $GITHUB_REPOSITORY), TARGETS (JSON list of {target, runner[, plat, suffix]}),
@@ -317,11 +318,10 @@ def record(project:str, version:str, files:list[str])->None:
 def const(node:Optional[ast.AST])->Optional[str]:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
-def e2a_tree(root:str)->set:
-    # (pkg, version, local tag) of every py-pkg wheel the e2a checkout at root installs: per torch_matrix row, torch
-    # 'last', torchaudio its 'audio' or 'last' clamped to torchaudio_max (DeviceInstaller.torchaudio_version), torchcodec
-    # 'codec'; and every wheel its files name. Parsed, never run. Empty: no torch_matrix found
-    used = set()
+def e2a_parse(root:str)->tuple:
+    # the e2a checkout at root, parsed, never run: its torch_matrix rows ({tag: {'last': .., 'audio': .., 'codec': ..}}),
+    # its torchaudio_max values and every (pkg, version, local tag) wheel its files name (torchaudio-2.3.1+jetson5)
+    named = set()
     matrix = {}
     audio_max = set()
     for top, dirs, files in os.walk(root):
@@ -332,7 +332,7 @@ def e2a_tree(root:str)->set:
                 continue
             with open(path, 'rb') as fh:
                 text = fh.read().decode(errors='ignore')
-            used.update((m['pkg'], m['ver'], m['tag']) for m in E2A_WHEEL.finditer(text))
+            named.update((m['pkg'], m['ver'], m['tag']) for m in E2A_WHEEL.finditer(text))
             if not f.endswith('.py'):
                 continue
             try:
@@ -352,19 +352,35 @@ def e2a_tree(root:str)->set:
                     for k, v in zip(value.keys, value.values):
                         if const(k) and isinstance(v, ast.Dict):
                             matrix[const(k)] = {const(a): const(b) for a, b in zip(v.keys, v.values) if const(a) and const(b)}
+    return matrix, audio_max, named
+
+def e2a_audio(torch_ver:str, audio_max:set)->set:
+    # the torchaudio e2a pairs with this torch (DeviceInstaller.torchaudio_version): the torch version, clamped to
+    # torchaudio_max
+    return {m if vkey(torch_ver)[:3] > vkey(m)[:3] else torch_ver for m in audio_max or {torch_ver}}
+
+def e2a_tree(root:str)->set:
+    # (pkg, version, local tag) of every py-pkg wheel the e2a checkout at root installs: per torch_matrix row, torch
+    # 'last', torchaudio its 'audio' or e2a_audio('last'), torchcodec 'codec'; and every wheel its files name. Empty: no
+    # torch_matrix found
+    matrix, audio_max, used = e2a_parse(root)
     if not matrix:
         return set()
     for tag, row in matrix.items():
         last = row.get('last')
         if last:
             used.add(('torch', last, tag))
-            for m in audio_max or {last}:
-                used.add(('torchaudio', m if vkey(last)[:3] > vkey(m)[:3] else last, tag))
+            used.update(('torchaudio', a, tag) for a in e2a_audio(last, audio_max))
         if row.get('audio'):
             used.add(('torchaudio', row['audio'], tag))
         if row.get('codec'):
             used.add(('torchcodec', row['codec'], tag))
     return used
+
+def e2a_clone(ref:str, d:str)->str:
+    # e2a at ref ('': its default branch) into d; the error, '' when cloned
+    r = subprocess.run(['git', 'clone', '-q', '--depth', '1', *(['--branch', ref] if ref else []), f"https://github.com/{E2A}", d], capture_output=True, text=True)
+    return ' '.join(r.stderr.split()) or 'git clone failed' if r.returncode else ''
 
 def e2a_used()->Optional[set]:
     # the wheels e2a installs from its default branch or its latest release. None: one of them not read, then nothing
@@ -376,10 +392,10 @@ def e2a_used()->Optional[set]:
     used = set()
     for ref in ('', rel['tag_name']):
         with tempfile.TemporaryDirectory() as d:
-            r = subprocess.run(['git', 'clone', '-q', '--depth', '1', *(['--branch', ref] if ref else []), f"https://github.com/{E2A}", d], capture_output=True, text=True)
-            found = e2a_tree(d) if r.returncode == 0 else set()
+            err = e2a_clone(ref, d)
+            found = set() if err else e2a_tree(d)
         if not found:
-            print(f"::warning::{E2A} {ref or 'default branch'}: {' '.join(r.stderr.split()) or 'no torch_matrix found'}, no wheel deleted")
+            print(f"::warning::{E2A} {ref or 'default branch'}: {err or 'no torch_matrix found'}, no wheel deleted")
             return None
         print(f"{E2A} {ref or 'default branch'}: {len(found)} wheels in use")
         used |= found
@@ -406,6 +422,48 @@ def prune()->None:
                 print(f"- {p}: {name} deleted, {newest}+{suffix} published and e2a does not use {m['ver']}")
                 gh('release', 'delete-asset', p, name, '--repo', REPO, '--yes')
 
+def ready()->None:
+    # whether e2a's vulkan torch_matrix row (default branch) can move to the newest +vulkan torch published here: every
+    # $TARGETS vulkan platform has its wheel for $PYS, and the torchaudio e2a pairs with it (e2a_audio); macOS, where e2a
+    # takes torchcodec from here too, one torchcodec, the row's or a newer one, on every macOS platform. Reported only
+    with tempfile.TemporaryDirectory() as d:
+        err = e2a_clone('', d)
+        matrix, audio_max, _ = ({}, set(), set()) if err else e2a_parse(d)
+    row = matrix.get('vulkan') or {}
+    if not row.get('last'):
+        print(f"::warning::{E2A}: {err or 'no vulkan row in torch_matrix'}, bump not checked")
+        return
+    pys = ['cp' + py.replace('.', '') for py in os.environ.get('PYS', '3.12').split()]
+    plats = sorted({t['plat'] for t in json.loads(os.environ['TARGETS']) if t.get('suffix', 'vulkan') == 'vulkan'})
+    wheels = [m for p in TORCH_PKGS for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['suffix'] == 'vulkan']
+    def has(pkg:str, ver:str, plat:str)->bool:
+        # a wheel for every Python of $PYS: cpXY-cpXY, or py3-none for all of them
+        return all(any(m['pkg'] == pkg and m['ver'] == ver and m['plat'] == plat and m['tags'] in (f"{py}-{py}", 'py3-none') for m in wheels) for py in pys)
+    newest = max((m['ver'] for m in wheels if m['pkg'] == 'torch'), key=vkey, default=None)
+    summary(f"### e2a vulkan bump\n\ne2a's vulkan row: torch {row['last']}, torchcodec {row.get('codec') or '-'}; torchaudio_max {', '.join(sorted(audio_max)) or '-'}")
+    if not newest or vkey(newest) <= vkey(row['last']):
+        summary(f"\nUp to date: {newest or 'no'} +vulkan torch here is the newest.")
+        return
+    audios = sorted(e2a_audio(newest, audio_max), key=vkey)
+    macs = [p for p in plats if p.startswith('macosx')]
+    codecs = sorted({m['ver'] for m in wheels if m['pkg'] == 'torchcodec' and vkey(m['ver']) >= vkey(row.get('codec') or '0')}, key=vkey, reverse=True)
+    codec = next((c for c in codecs if all(has('torchcodec', c, p) for p in macs)), None) if macs else row.get('codec')
+    summary(f"\nTo torch {newest}, torchaudio {', '.join(audios)}, torchcodec {codec or 'none on every macOS platform'}:\n\n| Platform | torch {newest} | torchaudio {', '.join(audios)} | torchcodec |\n|---|---|---|---|")
+    missing = []
+    for plat in plats:
+        t = has('torch', newest, plat)
+        a = all(has('torchaudio', v, plat) for v in audios)
+        c = ', '.join(v for v in codecs if has('torchcodec', v, plat)) or 'none' if plat in macs else 'PyPI'
+        missing += [f"torch {newest} {plat}"] * (not t) + [f"torchaudio {plat}"] * (not a)
+        summary(f"| {plat} | {'yes' if t else 'missing'} | {'yes' if a else 'missing'} | {c} |")
+    if macs and not codec:
+        missing.append('one torchcodec on every macOS platform')
+    if missing:
+        summary(f"\nNot ready, missing: {'; '.join(missing)}.")
+    else:
+        summary(f"\nReady: in lib/conf.py torch_matrix['vulkan'] \"last\": \"{newest}\", \"codec\": \"{codec}\".")
+        print(f"::notice::e2a vulkan bump ready: torch {newest}, torchcodec {codec}")
+
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
     if cmd == 'check' and len(sys.argv) == 3 and sys.argv[2] == 'torch':
@@ -416,5 +474,7 @@ if __name__ == '__main__':
         record(sys.argv[2], sys.argv[3], sys.argv[4:])
     elif cmd == 'prune' and len(sys.argv) == 2:
         prune()
+    elif cmd == 'ready' and len(sys.argv) == 2:
+        ready()
     else:
-        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | prune")
+        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | prune | ready")

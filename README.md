@@ -16,7 +16,9 @@ The version of a server package is the first line of its `NOTICE`; the workflows
 the asset's sha256 in the release notes, so an asset uploaded by hand is read again; one the network keeps from being
 read waits for the next check, one without a readable `NOTICE` is rebuilt. A wheel's version is its name; an older
 version of a wheel (same package, local tag and platform) stays as long as ebook2audiobook's `torch_matrix`, on its
-default branch or its latest release, installs it, and while e2a cannot be read. A target that fails keeps its asset
+default branch or its latest release, installs it, and while e2a cannot be read. The torch run's summary also says
+whether e2a's vulkan row can move to the newest `+vulkan` torch: its wheels, with the torchaudio e2a pairs with it and
+(macOS) a torchcodec, on every vulkan target, Apple Silicon and Windows included. A target that fails keeps its asset
 and is built again the next day. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
 
 Runners: each one carries its name as a label; which target builds where is the `targets` list of each workflow (Windows

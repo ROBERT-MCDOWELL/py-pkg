@@ -3,9 +3,10 @@
 # are not in the torch / torchaudio / torchcodec releases yet. Each target builds on its runner; a wheel already
 # published is reused instead of rebuilt; new wheels are added next to the others. Every day, an older version of a
 # wheel (same package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest
-# release, no longer installs it; while it does, or e2a cannot be read, it stays. Sources, build tools and wheels stay
-# on each runner in $BUILD_ROOT/torch (repository variable, default ~/py-pkg-build). BUILD_JOBS (repository variable)
-# sets --jobs, default: CPU threads capped by RAM.
+# release, no longer installs it; while it does, or e2a cannot be read, it stays. Then whether e2a's vulkan row can move
+# to the newest +vulkan torch here (every vulkan target's wheels published): the summary says, e2a is not written.
+# Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
+# ~/py-pkg-build). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
 name: torch
 on:
   schedule:
@@ -202,7 +203,7 @@ jobs:
           done
 
   prune:
-    # every day, built or not: the older versions of each target's wheels that e2a no longer installs
+    # every day, built or not: the older versions of each target's wheels that e2a no longer installs, then the e2a bump
     needs: [check, publish]
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.publish.result != 'failure' }}
     runs-on: ubuntu-latest
@@ -216,3 +217,6 @@ jobs:
           set -o pipefail
           echo "### older wheels" >> "$GITHUB_STEP_SUMMARY"
           python3 .github/scripts/latest.py prune | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: e2a vulkan bump ready
+        # torch, the torchaudio e2a pairs with it and (macOS) a torchcodec, for every vulkan target: into the summary
+        run: python3 .github/scripts/latest.py ready
