@@ -7,6 +7,7 @@
 # to the newest +vulkan torch here (every vulkan target's wheels published): the summary says, e2a is not written.
 # Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
 # ~/py-pkg-build). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
+# A run that builds mails when it starts and, at its end, each job's result (mail.py; SMTP_* variables and secrets).
 name: torch
 on:
   schedule:
@@ -68,6 +69,19 @@ jobs:
           CODEC: ${{ inputs.torchcodec }}
           FORCE: ${{ inputs.force == true }}
         run: python3 .github/scripts/latest.py check torch
+      - name: mail, the build starts
+        if: steps.latest.outputs.build == 'true'
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          PROJECT: torch
+          VERSION: ${{ steps.latest.outputs.torch }}, torchaudio ${{ steps.latest.outputs.audio }}, torchcodec ${{ steps.latest.outputs.codec }}
+          MATRIX: ${{ steps.latest.outputs.matrix }}
+        run: python3 .github/scripts/mail.py start
   build:
     needs: check
     if: needs.check.outputs.build == 'true'
@@ -220,3 +234,27 @@ jobs:
       - name: e2a vulkan bump ready
         # torch, the torchaudio e2a pairs with it and (macOS) a torchcodec, for every vulkan target: into the summary
         run: python3 .github/scripts/latest.py ready
+  mail:
+    # the end of a run that built, or whose check failed: each job's result, by mail
+    needs: [check, build, publish, prune]
+    if: ${{ always() && (needs.check.outputs.build == 'true' || needs.check.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: mail, each job's result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          PROJECT: torch
+          # a check that failed has no version
+          VERSION: ${{ needs.check.outputs.torch && format('{0}, torchaudio {1}, torchcodec {2}', needs.check.outputs.torch, needs.check.outputs.audio, needs.check.outputs.codec) || '' }}
+          MATRIX: ${{ needs.check.outputs.matrix }}
+        run: python3 .github/scripts/mail.py end

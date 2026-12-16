@@ -17,6 +17,8 @@ on:
         default: false
 permissions:
   contents: write
+  # the mail job reads the jobs of the run
+  actions: read
 # one run at a time, a newer one waits
 concurrency:
   group: zonos3
@@ -24,6 +26,8 @@ concurrency:
 jobs:
   zonos3:
     uses: ./.github/workflows/server.yml
+    # SMTP_USER, SMTP_PASSWORD, MAIL_TO, MAIL_FROM: the mails of server.yml
+    secrets: inherit
     with:
       project: zonos3
       version: ${{ inputs.version || '' }}

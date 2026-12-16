@@ -24,3 +24,12 @@ and is built again the next day. Each workflow also runs by hand (Actions, Run w
 Runners: each one carries its name as a label; which target builds where is the `targets` list of each workflow (Windows
 targets build with the `.cmd` scripts). The Docker targets call `sudo docker` unless the runner runs as root. Sources
 and build trees stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`); `BUILD_JOBS` sets `--jobs`.
+
+## Mail
+
+A run that builds (an update) mails when it starts, with the targets and their runners, and when it ends, with each
+job's result and time and the link to a failed one; a run whose check fails mails too. Repository variables `SMTP_HOST`
+(e.g. `smtp.gmail.com`) and `SMTP_PORT` (465: SSL, any other: STARTTLS; default 465), secrets `SMTP_USER`,
+`SMTP_PASSWORD` (Gmail: an app password), `MAIL_TO` (comma separated) and `MAIL_FROM` (default `SMTP_USER`). Without
+`SMTP_HOST` or `MAIL_TO` no mail is sent; a mail that cannot be sent is a warning, never a failed run. The mails go
+from the GitHub-hosted jobs only: the secrets never reach the self-hosted runners.
