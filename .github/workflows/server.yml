@@ -6,8 +6,9 @@
 #            Windows build-*.cmd
 #   publish  (GitHub-hosted) the packages built over the assets of the same name, their version in the notes. A target
 #            that failed keeps its asset and is built again on the next run
-#   mail     (GitHub-hosted) on a run that builds: a mail when it starts (check) and one with each job's result
-#            (mail.py; SMTP_* repository variables and secrets, the callers pass theirs with secrets: inherit)
+#   report   (GitHub-hosted) on a run that builds: a report when it starts (check) and one with each job's result,
+#            POSTed to build_reporter.lol, which mails them (report.py; secrets REPORT_URL, REPORT_KEY, the callers pass
+#            theirs with secrets: inherit)
 # Sources and build trees stay on each runner in $BUILD_ROOT (repository variable, default ~/py-pkg-build), outside the
 # checkout: one tree per version, the older ones are removed. BUILD_JOBS (repository variable) sets the scripts' --jobs.
 name: server
@@ -52,19 +53,15 @@ jobs:
           VERSION: ${{ inputs.version }}
           FORCE: ${{ inputs.force }}
         run: python3 .github/scripts/latest.py check "${{ inputs.project }}"
-      - name: mail, the build starts
+      - name: report, the build starts
         if: steps.latest.outputs.build == 'true'
         env:
-          SMTP_HOST: ${{ vars.SMTP_HOST }}
-          SMTP_PORT: ${{ vars.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          MAIL_TO: ${{ secrets.MAIL_TO }}
-          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          REPORT_URL: ${{ secrets.REPORT_URL }}
+          REPORT_KEY: ${{ secrets.REPORT_KEY }}
           PROJECT: ${{ inputs.project }}
           VERSION: ${{ steps.latest.outputs.version }}
           MATRIX: ${{ steps.latest.outputs.matrix }}
-        run: python3 .github/scripts/mail.py start
+        run: python3 .github/scripts/report.py start
   build:
     needs: check
     if: needs.check.outputs.build == 'true'
@@ -160,8 +157,8 @@ jobs:
             echo "### $RELEASE: $VERSION uploaded"
             for p in "${pkgs[@]}"; do echo "- ${p#packages/}"; done
           } >> "$GITHUB_STEP_SUMMARY"
-  mail:
-    # the end of a run that built, or whose check failed: each job's result, by mail
+  report:
+    # the end of a run that built, or whose check failed: each job's result, to build_reporter.lol
     needs: [check, build, publish]
     if: ${{ always() && (needs.check.outputs.build == 'true' || needs.check.result == 'failure') }}
     runs-on: ubuntu-latest
@@ -170,16 +167,12 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
-      - name: mail, each job's result
+      - name: report, each job's result
         env:
           GH_TOKEN: ${{ github.token }}
-          SMTP_HOST: ${{ vars.SMTP_HOST }}
-          SMTP_PORT: ${{ vars.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          MAIL_TO: ${{ secrets.MAIL_TO }}
-          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          REPORT_URL: ${{ secrets.REPORT_URL }}
+          REPORT_KEY: ${{ secrets.REPORT_KEY }}
           PROJECT: ${{ inputs.project }}
           VERSION: ${{ needs.check.outputs.version }}
           MATRIX: ${{ needs.check.outputs.matrix }}
-        run: python3 .github/scripts/mail.py end
+        run: python3 .github/scripts/report.py end

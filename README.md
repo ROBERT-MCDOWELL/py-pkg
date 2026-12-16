@@ -25,11 +25,12 @@ Runners: each one carries its name as a label; which target builds where is the 
 targets build with the `.cmd` scripts). The Docker targets call `sudo docker` unless the runner runs as root. Sources
 and build trees stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`); `BUILD_JOBS` sets `--jobs`.
 
-## Mail
+## Report mails
 
-A run that builds (an update) mails when it starts, with the targets and their runners, and when it ends, with each
-job's result and time and the link to a failed one; a run whose check fails mails too. Repository variables `SMTP_HOST`
-(e.g. `smtp.gmail.com`) and `SMTP_PORT` (465: SSL, any other: STARTTLS; default 465), secrets `SMTP_USER`,
-`SMTP_PASSWORD` (Gmail: an app password), `MAIL_TO` (comma separated) and `MAIL_FROM` (default `SMTP_USER`). Without
-`SMTP_HOST` or `MAIL_TO` no mail is sent; a mail that cannot be sent is a warning, never a failed run. The mails go
-from the GitHub-hosted jobs only: the secrets never reach the self-hosted runners.
+A run that builds (an update) reports when it starts, with the targets and their runners, and when it ends, with each
+job's result and time and the link to a failed one; a run whose check fails reports too. `.github/scripts/report.py`
+POSTs each report as JSON to `build_reporter.lol` (kept on the web server, outside this repository), which mails it to
+`ADMIN_EMAIL` once per run. Secrets: `REPORT_URL` (its https URL) and `REPORT_KEY`, the server's `BUILD_REPORT_KEY`
+(`openssl rand -hex 32`): the body is signed with it (`X-Build-Signature: sha256=<HMAC-SHA256>`), and a report older
+than 15 minutes is refused. Without the secrets nothing is sent; a report that cannot be sent is a warning, never a
+failed run. Only the GitHub-hosted jobs read the secrets: they never reach the self-hosted runners.
