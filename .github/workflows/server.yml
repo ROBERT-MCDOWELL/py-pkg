@@ -2,10 +2,11 @@
 # zonos2.yml and zonos3.yml:
 #   check    (GitHub-hosted) the version of each target's asset in the project's release (the first line of its
 #            NOTICE, kept with its sha256 in the release notes) against upstream's newest one
-#   build    (self-hosted, one job per outdated target, on the runner its line names) build-*.sh --only <target>, on
-#            Windows build-*.cmd
+#   build    (self-hosted, one job per runner) all of its outdated targets in one run of build-*.sh --only "<targets>"
+#            (on Windows build-*.cmd): the source tree, its patches and the tools are set up once. The script stops at
+#            the first target that fails: the ones it built before are still published
 #   publish  (GitHub-hosted) the packages built over the assets of the same name, their version in the notes. A target
-#            that failed keeps its asset and is built again on the next run
+#            that failed, or that its runner did not reach, keeps its asset and is built again on the next run
 #   report   (GitHub-hosted) on a run that builds: a report when it starts (check) and one with each job's result,
 #            POSTed to build_reporter.lol, which mails them (report.py; secrets REPORT_URL, REPORT_KEY, the callers pass
 #            theirs with secrets: inherit)
@@ -39,6 +40,7 @@ jobs:
     outputs:
       build: ${{ steps.latest.outputs.build }}
       matrix: ${{ steps.latest.outputs.matrix }}
+      runners: ${{ steps.latest.outputs.runners }}
       version: ${{ steps.latest.outputs.version }}
       dir: ${{ steps.latest.outputs.dir }}
       script: ${{ steps.latest.outputs.script }}
@@ -68,14 +70,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.check.outputs.matrix) }}
-    name: ${{ matrix.target }} (${{ matrix.runner }})
+        include: ${{ fromJSON(needs.check.outputs.runners) }}
+    name: ${{ matrix.runner }}
     runs-on: [self-hosted, "${{ matrix.runner }}"]
-    # CUDA and Jetson targets take hours on an ARM board; a self-hosted job may run up to 5 days
-    timeout-minutes: 2880
+    # a runner's targets one after the other, CUDA and Jetson ones take hours each on an ARM board: the 5 days a
+    # self-hosted job may run
+    timeout-minutes: 7200
     env:
       PROJECT: ${{ inputs.project }}
-      TARGET: ${{ matrix.target }}
+      BUILD_TARGETS: ${{ matrix.targets }}
       SCRIPT: ${{ needs.check.outputs.script }}
       FLAG: ${{ needs.check.outputs.flag }}
       VERSION: ${{ needs.check.outputs.version }}
@@ -89,15 +92,27 @@ jobs:
         run: |
           base="${BUILD_ROOT:-$HOME/py-pkg-build}/$PROJECT"
           src="$base/$DIR"
+          out="$RUNNER_TEMP/packages"
           mkdir -p "$base"
+          rm -rf "$out" && mkdir -p "$out"
           # a source tree per version (build-zonos2.sh builds an existing tree as it is, without moving it to --tag),
           # the trees of older versions go
           find "$base" -mindepth 1 -maxdepth 1 ! -name "$DIR" -exec rm -rf {} + || echo "::warning::could not remove every older tree in $base"
-          # CLEAN=1: build-<target> goes once packed (GBs each), the source tree stays for the next targets
-          CLEAN=1 bash "$SCRIPT" --only "$TARGET" "$FLAG" "$VERSION" --src "$src"
-          pkg="$src/$PROJECT-server-$TARGET.tar.gz"
-          [ -f "$pkg" ] || { echo "::error::$pkg was not built"; exit 1; }
-          echo "package=$pkg" >> "$GITHUB_OUTPUT"
+          # a package left by an earlier run of this version must not pass for one of this run
+          for t in $BUILD_TARGETS; do rm -f "$src/$PROJECT-server-$t.tar.gz"; done
+          # every target of this runner in one run. CLEAN=1: build-<target> goes once packed (GBs each), the source tree
+          # stays for the next targets. The script stops at the first target that fails: the ones before it are uploaded
+          status=0
+          CLEAN=1 bash "$SCRIPT" --only "$BUILD_TARGETS" "$FLAG" "$VERSION" --src "$src" || status=$?
+          missing=""
+          for t in $BUILD_TARGETS; do
+            pkg="$src/$PROJECT-server-$t.tar.gz"
+            if [ -f "$pkg" ]; then mv "$pkg" "$out/"; else missing="$missing $t"; fi
+          done
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+          ls -l "$out"
+          [ -z "$missing" ] || { echo "::error::not built:$missing"; exit 1; }
+          [ "$status" = 0 ] || { echo "::error::$SCRIPT exited with $status"; exit 1; }
       - id: build-windows
         if: runner.os == 'Windows'
         shell: cmd
@@ -106,24 +121,37 @@ jobs:
           if not defined BASE set "BASE=%USERPROFILE%\py-pkg-build"
           set "BASE=%BASE%\%PROJECT%"
           set "SRC=%BASE%\%DIR%"
+          set "OUT=%RUNNER_TEMP%\packages"
           if not exist "%BASE%" mkdir "%BASE%"
+          if exist "%OUT%" rmdir /s /q "%OUT%"
+          mkdir "%OUT%"
           rem a source tree per version, the trees of older versions go
           for /d %%d in ("%BASE%\*") do if /i not "%%~nxd"=="%DIR%" rmdir /s /q "%%d"
+          rem a package left by an earlier run of this version must not pass for one of this run
+          for %%t in (%BUILD_TARGETS%) do if exist "%SRC%\%PROJECT%-server-%%t.zip" del /q "%SRC%\%PROJECT%-server-%%t.zip"
           rem an empty BUILD_JOBS: the script's own default
           if "%JOBS%"=="" set "JOBS="
           set "CLEAN=1"
           set "CMDSCRIPT=%SCRIPT:/=\%"
           set "CMDSCRIPT=%CMDSCRIPT:.sh=.cmd%"
-          call "%CMDSCRIPT%" --only %TARGET% %FLAG% %VERSION% --src "%SRC%"
-          if errorlevel 1 exit /b 1
-          set "PKG=%SRC%\%PROJECT%-server-%TARGET%.zip"
-          if not exist "%PKG%" (echo ::error::%PKG% was not built& exit /b 1)
-          >>"%GITHUB_OUTPUT%" echo package=%PKG%
+          rem every target of this runner in one run; it stops at the first target that fails, the ones before it are uploaded
+          call "%CMDSCRIPT%" --only "%BUILD_TARGETS%" %FLAG% %VERSION% --src "%SRC%"
+          set "STATUS=%ERRORLEVEL%"
+          set "MISSING="
+          for %%t in (%BUILD_TARGETS%) do (
+            if exist "%SRC%\%PROJECT%-server-%%t.zip" (move /y "%SRC%\%PROJECT%-server-%%t.zip" "%OUT%\" >nul) else (call set "MISSING=%%MISSING%% %%t")
+          )
+          >>"%GITHUB_OUTPUT%" echo dir=%OUT%
+          dir /b "%OUT%"
+          if defined MISSING (echo ::error::not built:%MISSING%& exit /b 1)
+          if not "%STATUS%"=="0" (echo ::error::%CMDSCRIPT% exited with %STATUS%& exit /b 1)
+      # the packages built, also when a later target failed
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && (steps.build.outputs.dir || steps.build-windows.outputs.dir) }}
         with:
-          name: ${{ inputs.project }}-${{ matrix.target }}
-          path: ${{ steps.build.outputs.package || steps.build-windows.outputs.package }}
-          if-no-files-found: error
+          name: ${{ inputs.project }}-${{ matrix.runner }}
+          path: ${{ steps.build.outputs.dir || steps.build-windows.outputs.dir }}
+          if-no-files-found: ignore
           # .tar.gz / .zip already
           compression-level: 0
           retention-days: 3
@@ -132,6 +160,8 @@ jobs:
     needs: [check, build]
     if: ${{ !cancelled() && needs.check.outputs.build == 'true' }}
     runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.upload.outputs.built }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -146,6 +176,7 @@ jobs:
           path: packages
           merge-multiple: true
       - name: upload over the assets of the same name
+        id: upload
         run: |
           shopt -s nullglob
           pkgs=(packages/*)
@@ -157,6 +188,10 @@ jobs:
             echo "### $RELEASE: $VERSION uploaded"
             for p in "${pkgs[@]}"; do echo "- ${p#packages/}"; done
           } >> "$GITHUB_STEP_SUMMARY"
+          # the targets uploaded, for the report: <project>-server-<target>.tar.gz / .zip
+          built=""
+          for p in "${pkgs[@]}"; do n="${p#packages/$PROJECT-server-}"; n="${n%.tar.gz}"; built="$built ${n%.zip}"; done
+          echo "built=${built# }" >> "$GITHUB_OUTPUT"
   report:
     # the end of a run that built, or whose check failed: each job's result, to build_reporter.lol
     needs: [check, build, publish]
@@ -175,4 +210,6 @@ jobs:
           PROJECT: ${{ inputs.project }}
           VERSION: ${{ needs.check.outputs.version }}
           MATRIX: ${{ needs.check.outputs.matrix }}
+          # the targets publish uploaded: the build jobs are one per runner, not one per target
+          BUILT: ${{ needs.publish.outputs.built }}
         run: python3 .github/scripts/report.py end

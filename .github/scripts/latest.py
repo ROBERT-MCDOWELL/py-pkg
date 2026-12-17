@@ -246,6 +246,11 @@ def check_server(project:str)->None:
     out('dir', version[:7] if project == 'zonos3' else version)
     out('release', project)
     out('matrix', json.dumps(matrix))
+    # a build job per runner: its script builds all of that runner's targets in one run (source, patches, tools set up once)
+    runners = {}
+    for t in matrix:
+        runners.setdefault(t['runner'], []).append(t['target'])
+    out('runners', json.dumps([dict(runner=r, targets=' '.join(ts)) for r, ts in runners.items()]))
     out('build', 'true' if matrix else 'false')
 
 def torch_vulkan(published:str)->str:
