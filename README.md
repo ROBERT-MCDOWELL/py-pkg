@@ -31,6 +31,6 @@ A run that builds (an update) reports when it starts, with the targets and their
 job's result and time and the link to a failed one; a run whose check fails reports too. `.github/scripts/report.py`
 POSTs each report as JSON to `build_reporter.lol` (kept on the web server, outside this repository), which mails it to
 `ADMIN_EMAIL` once per run. Secrets: `REPORT_URL` (its https URL) and `REPORT_KEY`, the server's `BUILD_REPORT_KEY`
-(`openssl rand -hex 32`): the body is signed with it (`X-Build-Signature: sha256=<HMAC-SHA256>`), and a report older
-than 15 minutes is refused. Without the secrets nothing is sent; a report that cannot be sent is a warning, never a
-failed run. Only the GitHub-hosted jobs read the secrets: they never reach the self-hosted runners.
+(`openssl rand -hex 32`): the body is signed with it (`X-Build-Signature: sha1=<HMAC-SHA1>`: the server runs PHP 4), and
+a report older than 15 minutes is refused. Without the secrets nothing is sent; a report that cannot be sent is a
+warning, never a failed run. Only the GitHub-hosted jobs read the secrets: they never reach the self-hosted runners.
