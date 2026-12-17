@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # The daily build workflows' report, on a run that builds (an update), POSTed to build_reporter.lol, which mails it:
 #   report.py start    $PROJECT $VERSION: the $MATRIX targets about to build, each on its runner
-#   report.py end      each job of this run: its result, its time, the link to a failed one. Also a check that failed
+#   report.py end      each job of this run: its result, its time, the link to a failed one. Also a check that failed.
+#                      The servers (a build job per runner): also each target, uploaded or not ($BUILT)
 # Secrets REPORT_URL (build_reporter.lol's https URL) and REPORT_KEY (its BUILD_REPORT_KEY): the JSON body is signed,
 # X-Build-Signature: sha1=<HMAC-SHA1 of the body, hex> (build_reporter.lol runs on PHP 4: no SHA-256 there). Without
 # them nothing is sent; a report that cannot be sent is a warning, never a failed run.
-# env: GH_TOKEN (gh, end), PROJECT, VERSION, MATRIX (JSON list of {target, runner}), GITHUB_* (the run)
+# env: GH_TOKEN (gh, end), PROJECT, VERSION, MATRIX (JSON list of {target, runner}), BUILT (servers, end: the targets
+#      publish uploaded, space separated; unset for torch, whose build jobs are one per target), GITHUB_* (the run)
 import hashlib
 import hmac
 import http.client
@@ -93,8 +95,20 @@ def end()->None:
     # a called workflow's jobs are named "<caller job> / <job>"
     for j in found:
         j['name'] = j['name'].split(' / ', 1)[-1]
-    names = {f"{t['target']} ({t['runner']})" for t in targets()}
-    built = sum(j['name'] in names and j['conclusion'] == 'success' for j in found)
+    matrix = targets()
+    names = {f"{t['target']} ({t['runner']})" for t in matrix}
+    uploaded = os.environ.get('BUILT')
+    rows = []
+    if uploaded is None:
+        # torch: a build job per target, named "<target> (<runner>)"
+        built = sum(j['name'] in names and j['conclusion'] == 'success' for j in found)
+        word = 'built'
+    else:
+        # the servers: a build job per runner, the targets publish uploaded in BUILT; a row for each target
+        done = set(uploaded.split())
+        built = sum(t['target'] in done for t in matrix)
+        word = 'uploaded'
+        rows = [dict(name=f"{t['target']} ({t['runner']})", result='uploaded' if t['target'] in done else 'not uploaded', time='-', url='') for t in matrix]
     if any(j['conclusion'] in FAILED for j in found):
         state = 'FAILED'
     elif any(j['conclusion'] == 'cancelled' for j in found):
@@ -105,8 +119,8 @@ def end()->None:
     if check and check['conclusion'] in FAILED:
         what = 'check failed, nothing built'
     else:
-        what = f"{built} of {len(names)} target(s) built"
-    post(report(f"{state}, {what}", [dict(name=j['name'], result=j['conclusion'], time=took(j), url=j['html_url'] if j['conclusion'] in FAILED else '') for j in found]))
+        what = f"{built} of {len(names)} target(s) {word}"
+    post(report(f"{state}, {what}", [dict(name=j['name'], result=j['conclusion'], time=took(j), url=j['html_url'] if j['conclusion'] in FAILED else '') for j in found] + rows))
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) == 2 else ''

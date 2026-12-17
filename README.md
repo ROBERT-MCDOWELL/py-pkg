@@ -22,7 +22,10 @@ whether e2a's vulkan row can move to the newest `+vulkan` torch: its wheels, wit
 and is built again the next day. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
 
 Runners: each one carries its name as a label; which target builds where is the `targets` list of each workflow (Windows
-targets build with the `.cmd` scripts). The Docker targets call `sudo docker` unless the runner runs as root. Sources
+targets build with the `.cmd` scripts). `audiocpp`, `zonos2` and `zonos3` build in one job per runner: its script runs
+once with all of that runner's outdated targets (`--only "<targets>"`), so the source tree, its patches and the tools
+are set up once; it stops at the first target that fails, and the packages built before it are still uploaded. `torch`
+builds one job per target. The Docker targets call `sudo docker` unless the runner runs as root. Sources
 and build trees stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`); `BUILD_JOBS` sets `--jobs`.
 
 ## Report mails
