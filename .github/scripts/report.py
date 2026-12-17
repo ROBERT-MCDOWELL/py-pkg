@@ -3,8 +3,8 @@
 #   report.py start    $PROJECT $VERSION: the $MATRIX targets about to build, each on its runner
 #   report.py end      each job of this run: its result, its time, the link to a failed one. Also a check that failed
 # Secrets REPORT_URL (build_reporter.lol's https URL) and REPORT_KEY (its BUILD_REPORT_KEY): the JSON body is signed,
-# X-Build-Signature: sha256=<HMAC-SHA256 of the body, hex>. Without them nothing is sent; a report that cannot be sent
-# is a warning, never a failed run.
+# X-Build-Signature: sha1=<HMAC-SHA1 of the body, hex> (build_reporter.lol runs on PHP 4: no SHA-256 there). Without
+# them nothing is sent; a report that cannot be sent is a warning, never a failed run.
 # env: GH_TOKEN (gh, end), PROJECT, VERSION, MATRIX (JSON list of {target, runner}), GITHUB_* (the run)
 import hashlib
 import hmac
@@ -30,9 +30,9 @@ def post(report:dict)->None:
         print(f"::notice::no REPORT_URL or REPORT_KEY secret, report not sent: {what}")
         return
     body = json.dumps(report).encode()
-    sig = hmac.new(key.encode(), body, hashlib.sha256).hexdigest()
+    sig = hmac.new(key.encode(), body, hashlib.sha1).hexdigest()
     # a User-Agent of our own: some hosts refuse Python-urllib's
-    req = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'User-Agent': 'py-pkg-build-report', 'X-Build-Signature': f"sha256={sig}"})
+    req = urllib.request.Request(url, data=body, method='POST', headers={'Content-Type': 'application/json', 'User-Agent': 'py-pkg-build-report', 'X-Build-Signature': f"sha1={sig}"})
     # the same body (its time) on every attempt: build_reporter.lol mails a run's report once
     for attempt in range(3):
         try:
@@ -59,7 +59,8 @@ def report(summary:str, jobs:list[dict])->dict:
         project=os.environ['PROJECT'],
         version=os.environ.get('VERSION', '').strip(),
         summary=summary,
-        time=int(time.time()),
+        # a string: a JSON number may come out a float in PHP 4's json_decode (Compat.php)
+        time=str(int(time.time())),
         jobs=jobs,
     )
 
