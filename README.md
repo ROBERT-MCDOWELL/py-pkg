@@ -27,13 +27,3 @@ once with all of that runner's outdated targets (`--only "<targets>"`), so the s
 are set up once; it stops at the first target that fails, and the packages built before it are still uploaded. `torch`
 builds one job per target. The Docker targets call `sudo docker` unless the runner runs as root. Sources
 and build trees stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`); `BUILD_JOBS` sets `--jobs`.
-
-## Report mails
-
-A run that builds (an update) reports when it starts, with the targets and their runners, and when it ends, with each
-job's result and time and the link to a failed one; a run whose check fails reports too. `.github/scripts/report.py`
-POSTs each report as JSON to `build_reporter.lol` (kept on the web server, outside this repository), which mails it to
-`ADMIN_EMAIL` once per run. Secrets: `REPORT_URL` (its https URL) and `REPORT_KEY`, the server's `BUILD_REPORT_KEY`
-(`openssl rand -hex 32`): the body is signed with it (`X-Build-Signature: sha1=<HMAC-SHA1>`: the server runs PHP 4), and
-a report older than 15 minutes is refused. Without the secrets nothing is sent; a report that cannot be sent is a
-warning, never a failed run. Only the GitHub-hosted jobs read the secrets: they never reach the self-hosted runners.
