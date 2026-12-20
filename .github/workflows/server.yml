@@ -11,7 +11,8 @@
 #            POSTed to build_reporter.lol, which mails them (report.py; secrets REPORT_URL, REPORT_KEY, the callers pass
 #            theirs with secrets: inherit)
 # Sources and build trees stay on each runner in $BUILD_ROOT (repository variable, default ~/py-pkg-build), outside the
-# checkout: one tree per version, the older ones are removed. BUILD_JOBS (repository variable) sets the scripts' --jobs.
+# checkout: one tree per version, the older ones are removed; on Windows the tools in $BUILD_ROOT/<project>-tools
+# (--tools: CUDA toolkits, build venv). BUILD_JOBS (repository variable) sets the scripts' --jobs.
 name: server
 on:
   workflow_call:
@@ -87,6 +88,13 @@ jobs:
       JOBS: ${{ vars.BUILD_JOBS }}
     steps:
       - uses: actions/checkout@v4
+      # git on PATH for build-*.cmd, which a runner service may not see (.github/scripts/git.ps1)
+      - name: git
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\git.ps1
       - id: build
         if: runner.os != 'Windows'
         run: |
@@ -121,6 +129,8 @@ jobs:
           if not defined BASE set "BASE=%USERPROFILE%\py-pkg-build"
           set "BASE=%BASE%\%PROJECT%"
           set "SRC=%BASE%\%DIR%"
+          rem CUDA toolkits (3 GB each) and the build venv, kept for the next runs: the checkout is emptied on each one
+          set "TOOLS=%BASE%-tools"
           set "OUT=%RUNNER_TEMP%\packages"
           if not exist "%BASE%" mkdir "%BASE%"
           if exist "%OUT%" rmdir /s /q "%OUT%"
@@ -135,7 +145,7 @@ jobs:
           set "CMDSCRIPT=%SCRIPT:/=\%"
           set "CMDSCRIPT=%CMDSCRIPT:.sh=.cmd%"
           rem every target of this runner in one run; it stops at the first target that fails, the ones before it are uploaded
-          call "%CMDSCRIPT%" --only "%BUILD_TARGETS%" %FLAG% %VERSION% --src "%SRC%"
+          call "%CMDSCRIPT%" --only "%BUILD_TARGETS%" %FLAG% %VERSION% --src "%SRC%" --tools "%TOOLS%"
           set "STATUS=%ERRORLEVEL%"
           set "MISSING="
           for %%t in (%BUILD_TARGETS%) do (

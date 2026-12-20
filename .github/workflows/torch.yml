@@ -104,6 +104,13 @@ jobs:
       JOBS: ${{ vars.BUILD_JOBS }}
     steps:
       - uses: actions/checkout@v4
+      # git on PATH for build-torch-vulkan.cmd, which a runner service may not see (.github/scripts/git.ps1)
+      - name: git
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\git.ps1
       - id: build
         if: runner.os != 'Windows'
         run: |

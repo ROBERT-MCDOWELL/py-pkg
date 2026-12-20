@@ -26,4 +26,8 @@ targets build with the `.cmd` scripts). `audiocpp`, `zonos2` and `zonos3` build 
 once with all of that runner's outdated targets (`--only "<targets>"`), so the source tree, its patches and the tools
 are set up once; it stops at the first target that fails, and the packages built before it are still uploaded. `torch`
 builds one job per target. The Docker targets call `sudo docker` unless the runner runs as root. Sources
-and build trees stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`); `BUILD_JOBS` sets `--jobs`.
+and build trees stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`), the Windows tools (CUDA,
+the build venv) in `<project>-tools` next to them; `BUILD_JOBS` sets `--jobs`. Windows runners: git is the one of the
+runner's PATH, else Git for Windows installed for all users, else MinGit fetched once into `BUILD_ROOT\mingit`
+(`.github/scripts/git.ps1`): a runner installed as a service sees neither a Git installed for one user nor a PATH
+changed after the service started.
