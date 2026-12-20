@@ -4,13 +4,14 @@
 # installed for every user, else MinGit (Git for Windows' portable git for applications, no installer, no admin rights)
 # fetched once into $BUILD_ROOT\mingit, its sha256 checked against the digest GitHub keeps for the release asset: a Git
 # installed for one user only is out of a service's reach. Its folder goes to $GITHUB_PATH.
-# env: BUILD_ROOT (default ~\py-pkg-build), GH_TOKEN (optional, the API's rate limit), RUNNER_ARCH, GITHUB_PATH
+# env: BUILD_ROOT (default py-pkg-build at the root of the runner's drive, as in server.yml and torch.yml),
+# GITHUB_WORKSPACE, GH_TOKEN (optional, the API's rate limit), RUNNER_ARCH, GITHUB_PATH
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $git = Get-Command git.exe -ErrorAction SilentlyContinue
 if ($git) { & $git.Path --version; exit 0 }
-$root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path $env:USERPROFILE 'py-pkg-build' }
+$root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) 'py-pkg-build' }
 $mingit = Join-Path $root 'mingit'
 $dir = $null
 # the machine PATH as it is now, not as the service got it; Git for Windows installed for all users wherever it is (its

@@ -6,7 +6,8 @@
 # release, no longer installs it; while it does, or e2a cannot be read, it stays. Then whether e2a's vulkan row can move
 # to the newest +vulkan torch here (every vulkan target's wheels published): the summary says, e2a is not written.
 # Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
-# ~/py-pkg-build). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
+# ~/py-pkg-build, on Windows py-pkg-build at the root of the runner's drive: torch's paths pass Windows' 260 characters
+# under a service's profile). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
 # A run that builds reports when it starts and, at its end, each job's result, to build_reporter.lol, which mails them
 # (report.py; secrets REPORT_URL, REPORT_KEY).
 name: torch
@@ -144,7 +145,7 @@ jobs:
         shell: powershell
         run: |
           # the wheels already published: into dist\TARGET, where build-torch-vulkan.cmd takes them instead of building them
-          $root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path $env:USERPROFILE 'py-pkg-build' }
+          $root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) 'py-pkg-build' }
           $dist = Join-Path $root "torch\dist\$env:TARGET"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           foreach ($n in -split "$env:HAVE") {
@@ -159,7 +160,8 @@ jobs:
         shell: cmd
         run: |
           set "ROOT=%BUILD_ROOT%"
-          if not defined ROOT set "ROOT=%USERPROFILE%\py-pkg-build"
+          rem at the root of the runner's drive: a service's profile is too deep for torch's paths
+          if not defined ROOT set "ROOT=%GITHUB_WORKSPACE:~0,2%\py-pkg-build"
           set "ROOT=%ROOT%\torch"
           rem an empty BUILD_JOBS: the script's own default
           if "%JOBS%"=="" set "JOBS="

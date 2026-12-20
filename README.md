@@ -25,9 +25,10 @@ Runners: each one carries its name as a label; which target builds where is the 
 targets build with the `.cmd` scripts). `audiocpp`, `zonos2` and `zonos3` build in one job per runner: its script runs
 once with all of that runner's outdated targets (`--only "<targets>"`), so the source tree, its patches and the tools
 are set up once; it stops at the first target that fails, and the packages built before it are still uploaded. `torch`
-builds one job per target. The Docker targets call `sudo docker` unless the runner runs as root. Sources
-and build trees stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`), the Windows tools (CUDA,
-the build venv) in `<project>-tools` next to them; `BUILD_JOBS` sets `--jobs`. Windows runners: git is the one of the
-runner's PATH, else Git for Windows installed for all users, else MinGit fetched once into `BUILD_ROOT\mingit`
-(`.github/scripts/git.ps1`): a runner installed as a service sees neither a Git installed for one user nor a PATH
-changed after the service started.
+builds one job per target. The Docker targets call `sudo docker` unless the runner runs as root. Sources and build trees
+stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`), on Windows in `py-pkg-build` at the root of
+the runner's drive (under a service's profile, `C:\Windows\ServiceProfiles\NetworkService`, the deepest build paths pass
+Windows' 260 characters), the Windows tools (CUDA, the build venv) in `<project>-tools` next to them; `BUILD_JOBS` sets
+`--jobs`. Windows runners: git is the one of the runner's PATH, else Git for Windows installed for all users, else
+MinGit fetched once into `BUILD_ROOT\mingit` (`.github/scripts/git.ps1`): a runner installed as a service sees neither a
+Git installed for one user nor a PATH changed after the service started.

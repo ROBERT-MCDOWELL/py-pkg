@@ -10,9 +10,10 @@
 #   report   (GitHub-hosted) on a run that builds: a report when it starts (check) and one with each job's result,
 #            POSTed to build_reporter.lol, which mails them (report.py; secrets REPORT_URL, REPORT_KEY, the callers pass
 #            theirs with secrets: inherit)
-# Sources and build trees stay on each runner in $BUILD_ROOT (repository variable, default ~/py-pkg-build), outside the
-# checkout: one tree per version, the older ones are removed; on Windows the tools in $BUILD_ROOT/<project>-tools
-# (--tools: CUDA toolkits, build venv). BUILD_JOBS (repository variable) sets the scripts' --jobs.
+# Sources and build trees stay on each runner in $BUILD_ROOT (repository variable, default ~/py-pkg-build, on Windows
+# py-pkg-build at the root of the runner's drive), outside the checkout: one tree per version, the older ones are
+# removed; on Windows the tools in $BUILD_ROOT/<project>-tools (--tools: CUDA toolkits, build venv). BUILD_JOBS
+# (repository variable) sets the scripts' --jobs.
 name: server
 on:
   workflow_call:
@@ -126,7 +127,9 @@ jobs:
         shell: cmd
         run: |
           set "BASE=%BUILD_ROOT%"
-          if not defined BASE set "BASE=%USERPROFILE%\py-pkg-build"
+          rem at the root of the runner's drive: under a service's profile, C:\Windows\ServiceProfiles\NetworkService, the
+          rem deepest paths of a build (ggml's vulkan-shaders-gen try-compile) pass Windows' 260 characters
+          if not defined BASE set "BASE=%GITHUB_WORKSPACE:~0,2%\py-pkg-build"
           set "BASE=%BASE%\%PROJECT%"
           set "SRC=%BASE%\%DIR%"
           rem CUDA toolkits (3 GB each) and the build venv, kept for the next runs: the checkout is emptied on each one
