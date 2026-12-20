@@ -288,7 +288,7 @@ echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
 trap 'chown -R "$HOST_ID" "$B" "$D" "/src/.tools-$T" 2>/dev/null || true' EXIT
 apt-get update -qq && apt-get install -y -qq git curl ca-certificates build-essential >/dev/null
 git config --global --add safe.directory '*'
-curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 uv venv -q /opt/abuild && . /opt/abuild/bin/activate && uv pip install -q cmake ninja patchelf
 # audio.cpp is built with GCC 13 upstream: an Ubuntu 20.04 image (glibc 2.31, linux-aarch64*, linux-x64-cuda12) gets
 # GCC 13 from the ubuntu-toolchain-r PPA. libstdc++ is linked in either way, so the user's system libstdc++ does not
@@ -372,7 +372,7 @@ docker_target(){ # $1 target, $2 image, $3 CPU arch, $4 CUDA archs ("" = CPU onl
 # ---- x86_64: zig wrappers (CMake wants one executable per tool), explicit x86 levels
 # the host tools (cmake, ninja, ziglang) go in ~/zbuild, the venv build-zonos2.sh makes: one venv for both scripts
 zig_setup(){
-  command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
+  command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
   [ -x "$HOME/zbuild/bin/python" ] || uv venv -q "$HOME/zbuild"
   uv pip install -q --python "$HOME/zbuild/bin/python" cmake ninja ziglang
   export PATH="$HOME/zbuild/bin:$PATH" PYTHON="$HOME/zbuild/bin/python"
@@ -444,7 +444,7 @@ for T in $ONLY; do
           MFLAGS="$AVX2 -DENGINE_ENABLE_METAL=OFF -DENGINE_ENABLE_VULKAN=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath,@executable_path/lib";;
         *) MFLAGS="$AVX2 -DENGINE_ENABLE_METAL=OFF -DENGINE_ENABLE_VULKAN=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0";;
       esac
-      command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
+      command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
       [ -x "$HOME/zbuild/bin/python" ] || uv venv -q "$HOME/zbuild"
       uv pip install -q --python "$HOME/zbuild/bin/python" cmake ninja
       export PATH="$HOME/zbuild/bin:$PATH"

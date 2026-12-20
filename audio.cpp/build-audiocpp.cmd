@@ -172,7 +172,7 @@ exit /b 1
 if not exist "%TOOLS%" mkdir "%TOOLS%"
 where uv >nul 2>&1 && goto :have_uv
 echo [audiocpp] installing uv
-powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/install.ps1 | iex" || (echo [audiocpp] ERROR: uv install failed & exit /b 1)
+powershell -NoProfile -ExecutionPolicy Bypass -c "$env:UV_NO_MODIFY_PATH=1; irm https://astral.sh/uv/install.ps1 | iex" || (echo [audiocpp] ERROR: uv install failed & exit /b 1)
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 :have_uv
 if not exist "%TOOLS%\abuild\Scripts\python.exe" uv venv -q "%TOOLS%\abuild" || exit /b 1

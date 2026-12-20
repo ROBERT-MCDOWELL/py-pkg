@@ -297,7 +297,7 @@ install_vulkan_macos(){
 host_probe(){  # target: install the built wheels into a host venv and run the op probe on this host's GPU
   local T="$1" venv w
   DIST="$ROOT/dist/$T"
-  if ! command -v uv >/dev/null 2>&1; then curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$PATH"; fi
+  if ! command -v uv >/dev/null 2>&1; then curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; export PATH="$HOME/.local/bin:$PATH"; fi
   for V in $PYS; do
     TAG="cp${V/./}"
     venv="$ROOT/venv-probe-$T-$V"
@@ -578,7 +578,7 @@ native_build(){  # target
     export VULKAN_SDK MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"
     export PATH="$VULKAN_SDK/bin:$PATH"
     LOADER="$VULKAN_SDK/lib/libvulkan.1.dylib"
-    if ! command -v uv >/dev/null 2>&1; then curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$PATH"; fi
+    if ! command -v uv >/dev/null 2>&1; then curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; export PATH="$HOME/.local/bin:$PATH"; fi
   else
     export USE_MPS=0
     LOADER="$VULKAN_SDK/lib/libvulkan.so.1"

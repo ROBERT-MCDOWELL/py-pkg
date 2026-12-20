@@ -238,7 +238,7 @@ INNER=$(cat <<'EOF'
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq && apt-get install -y -qq git curl ca-certificates build-essential >/dev/null
 git config --global --add safe.directory '*'
-curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 uv venv -q /opt/zbuild && . /opt/zbuild/bin/activate && uv pip install -q cmake ninja patchelf
 # CPU_ARCH: an ARM -march for aarch64, or x86-sse42 for the x64 CUDA builds (the GPU runs the model, so the oldest
 # x86-64 level ggml has keeps every CPU of an NVIDIA machine in)
@@ -280,7 +280,7 @@ docker_target(){ # $1 target, $2 image, $3 CPU arch, $4 CUDA archs ("" = CPU onl
 # ---- x86_64: zig wrappers (CMake wants one executable per tool), explicit x86 levels (ggml turns them off when
 # cross-compiling, i.e. for Windows)
 zig_setup(){
-  command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
+  command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
   [ -x "$HOME/zbuild/bin/python" ] || uv venv -q "$HOME/zbuild"
   uv pip install -q --python "$HOME/zbuild/bin/python" cmake ninja ziglang
   export PATH="$HOME/zbuild/bin:$PATH" PYTHON="$HOME/zbuild/bin/python"
@@ -353,7 +353,7 @@ for T in $ONLY; do
           MFLAGS="$AVX2 -DGGML_METAL=OFF -DGGML_VULKAN=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath,@executable_path/lib";;
         *) MFLAGS="$AVX2 -DGGML_METAL=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0";;
       esac
-      command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
+      command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; command -v uv >/dev/null || { echo "uv could not be installed"; exit 1; }; }
       [ -x "$HOME/zbuild/bin/python" ] || uv venv -q "$HOME/zbuild"
       uv pip install -q --python "$HOME/zbuild/bin/python" cmake ninja
       export PATH="$HOME/zbuild/bin:$PATH"

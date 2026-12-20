@@ -108,7 +108,7 @@ for %%r in ("%ROOT%") do set "ROOT=%%~fr"
 if "%INSTALL_BT%"=="1" call :install_bt || exit /b 1
 where uv >nul 2>&1 && goto :have_uv
 echo [vk-build] installing uv
-powershell -NoProfile -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/install.ps1 | iex" || (echo [vk-build] ERROR: uv install failed & exit /b 1)
+powershell -NoProfile -ExecutionPolicy Bypass -c "$env:UV_NO_MODIFY_PATH=1; irm https://astral.sh/uv/install.ps1 | iex" || (echo [vk-build] ERROR: uv install failed & exit /b 1)
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 :have_uv
 set "MAX_JOBS=%JOBS%"
