@@ -163,6 +163,7 @@ jobs:
       # is tried again a minute later, under another name, the failed one may hold its own. publish takes both
       # (<project>-*)
       - id: upload
+        name: upload
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && (steps.build.outputs.dir || steps.build-windows.outputs.dir) }}
         continue-on-error: true
@@ -173,13 +174,14 @@ jobs:
           # .tar.gz / .zip already
           compression-level: 0
           retention-days: 3
-      # bash, on Windows pwsh or powershell: sleep in both
-      - name: upload failed, again in a minute
+      # skipped when the upload went through. bash, on Windows pwsh or powershell: sleep in both
+      - name: 'upload again if it failed: wait a minute'
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         run: |
           echo "::warning::upload of ${{ inputs.project }}-${{ matrix.runner }} failed, again in a minute"
           sleep 60
-      - uses: actions/upload-artifact@v4
+      - name: upload again if it failed
+        uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         with:
           name: ${{ inputs.project }}-${{ matrix.runner }}-retry
