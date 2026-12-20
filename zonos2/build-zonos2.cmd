@@ -233,15 +233,21 @@ rem GPU runs the model, and older CPUs stay in
 set "COMMON=-G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_AVX512=OFF -DGGML_CCACHE=OFF"
 set "STATIC=-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
 set "SSE42=-DGGML_SSE42=ON -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF"
+rem clang-cl gets ggml's MSVC flag /arch:SSE4.2, which it ignores ("for 64-bit expected one of AVX, AVX2, AVX512"): the
+rem SSE4.2 code would build for SSE2, without ggml's SSE3 to SSE4.2 paths. -msse4.2 in CMAKE_<LANG>_FLAGS_INIT, to
+rem which CMake adds its /DWIN32 /D_WINDOWS /EHsc (CMAKE_<LANG>_FLAGS would replace them), on a build tree's first
+rem configure. Not in CFLAGS, which would reach vulkan-shaders-gen, built with MSVC's cl; nor for CUDA, whose host
+rem compiler is MSVC's cl too
+set "SSE42CL=%SSE42% -DCMAKE_C_FLAGS_INIT=-msse4.2 -DCMAKE_CXX_FLAGS_INIT=-msse4.2"
 set "AVX2=-DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"
 set "ARMV80=-DGGML_CPU_ARM_ARCH=armv8-a"
 set "ARMV82=-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"
 set "CLANG=-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl %STATIC%"
 if /i "%T%"=="windows-x64-cpu-avx2" set "FLAGS=%CLANG% %AVX2%"
-if /i "%T%"=="windows-x64-cpu-sse42" set "FLAGS=%CLANG% %SSE42%"
+if /i "%T%"=="windows-x64-cpu-sse42" set "FLAGS=%CLANG% %SSE42CL%"
 if /i "%T%"=="windows-arm64-cpu" set "FLAGS=%CLANG% %ARMV80%"
 if /i "%T%"=="windows-arm64-cpu-v82" set "FLAGS=%CLANG% %ARMV82%"
-if /i "%T%"=="windows-x64-vulkan" (set "CPUF=%SSE42%" & goto :bo_vulkan)
+if /i "%T%"=="windows-x64-vulkan" (set "CPUF=%SSE42CL%" & goto :bo_vulkan)
 if /i "%T%"=="windows-arm64-vulkan" (set "CPUF=%ARMV80%" & goto :bo_vulkan)
 if /i "%T%"=="windows-x64-cuda12" (set "CV=%CUDA12%" & set "CA=%ARCHS12%" & goto :bo_cuda)
 if /i "%T%"=="windows-x64-cuda13" (set "CV=%CUDA13%" & set "CA=%ARCHS13%" & goto :bo_cuda)
