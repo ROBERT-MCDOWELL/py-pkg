@@ -1,11 +1,11 @@
-# Daily: every target below whose asset in the zonos3 release was built from a ZONOS3-Mini commit older than the newest
+# Weekly: every target below whose asset in the zonos3 release was built from a ZONOS3-Mini commit older than the newest
 # one that changes zonos3.cpp (servers/ggml and what it embeds) is built on its runner and uploaded over that asset
 # (server.yml). Then e2a: commit and the Zyphra/ZONOS3-Mini weights revision of the same day in
 # default_engine_settings['zonos3'] (zonos3.cpp refuses GGUFs of another schema).
 name: zonos3
 on:
   schedule:
-    - cron: '23 4 * * *'
+    - cron: '0 12 * * 1'
   workflow_dispatch:
     inputs:
       version:

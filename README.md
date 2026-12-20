@@ -1,9 +1,9 @@
 python wheels and binary prebuilts not officially available.
 
-## Daily builds
+## Weekly builds
 
-`.github/workflows/` checks every day the version of each asset against upstream's newest one, builds the outdated
-targets on the self-hosted runners and uploads them here:
+`.github/workflows/` checks every Monday at 12:00 UTC the version of each asset against upstream's newest one, builds
+the outdated targets on the self-hosted runners and uploads them here:
 
 | Workflow | Upstream | Release |
 |---|---|---|
@@ -19,7 +19,7 @@ version of a wheel (same package, local tag and platform) stays as long as ebook
 default branch or its latest release, installs it, and while e2a cannot be read. The torch run's summary also says
 whether e2a's vulkan row can move to the newest `+vulkan` torch: its wheels, with the torchaudio e2a pairs with it and
 (macOS) a torchcodec, on every vulkan target, Apple Silicon and Windows included. A target that fails keeps its asset
-and is built again the next day. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
+and is built again the next Monday. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
 
 Runners: each one carries its name as a label; which target builds where is the `targets` list of each workflow (Windows
 targets build with the `.cmd` scripts). `audiocpp`, `zonos2` and `zonos3` build in one job per runner: its script runs

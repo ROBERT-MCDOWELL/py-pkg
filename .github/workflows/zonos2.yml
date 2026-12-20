@@ -1,11 +1,11 @@
-# Daily: every target below whose asset in the zonos2 release is older than zonos2.cpp's newest release is built on its
+# Weekly: every target below whose asset in the zonos2 release is older than zonos2.cpp's newest release is built on its
 # runner and uploaded over that asset (server.yml).
 # Windows targets build natively with build-zonos2.cmd, x64 on an x64 runner, arm64 on an arm64 one: the release's
 # windows-x64-cpu-* are those native builds, not build-zonos2.sh's zig cross builds.
 name: zonos2
 on:
   schedule:
-    - cron: '41 3 * * *'
+    - cron: '0 12 * * 1'
   workflow_dispatch:
     inputs:
       version:

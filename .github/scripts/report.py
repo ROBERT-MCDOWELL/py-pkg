@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# The daily build workflows' report, on a run that builds (an update), POSTed to build_reporter.lol, which mails it:
+# The weekly build workflows' report, on a run that builds (an update), POSTed to build_reporter.lol, which mails it:
 #   report.py start    $PROJECT $VERSION: the $MATRIX targets about to build, each on its runner
 #   report.py end      each job of this run: its result, its time, the link to a failed one. Also a check that failed.
 #                      The servers (a build job per runner): also each target, uploaded or not ($BUILT)

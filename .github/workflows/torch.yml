@@ -1,7 +1,7 @@
-# Daily: the wheels (build-torch-vulkan.sh, on Windows build-torch-vulkan.cmd) of the newest torch that still has the
+# Weekly: the wheels (build-torch-vulkan.sh, on Windows build-torch-vulkan.cmd) of the newest torch that still has the
 # Vulkan backend, the newest torchaudio and the newest torchcodec, for every target below whose wheels of those versions
 # are not in the torch / torchaudio / torchcodec releases yet. Each target builds on its runner; a wheel already
-# published is reused instead of rebuilt; new wheels are added next to the others. Every day, an older version of a
+# published is reused instead of rebuilt; new wheels are added next to the others. Every run, an older version of a
 # wheel (same package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest
 # release, no longer installs it; while it does, or e2a cannot be read, it stays. Then whether e2a's vulkan row can move
 # to the newest +vulkan torch here (every vulkan target's wheels published): the summary says, e2a is not written.
@@ -13,7 +13,7 @@
 name: torch
 on:
   schedule:
-    - cron: '7 5 * * *'
+    - cron: '0 12 * * 1'
   workflow_dispatch:
     inputs:
       torch:
@@ -223,7 +223,7 @@ jobs:
           done
 
   prune:
-    # every day, built or not: the older versions of each target's wheels that e2a no longer installs, then the e2a bump
+    # every run, built or not: the older versions of each target's wheels that e2a no longer installs, then the e2a bump
     needs: [check, publish]
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.publish.result != 'failure' }}
     runs-on: ubuntu-latest

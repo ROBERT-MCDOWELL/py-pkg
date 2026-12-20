@@ -1,10 +1,10 @@
-# Daily: every target below whose asset in the audiocpp release is older than audio.cpp's newest release is built on its
-# runner and uploaded over that asset (server.yml). Then e2a: audiocpp_own_version (lib/conf_models.py), so installs
+# Weekly: every target below whose asset in the audiocpp release is older than audio.cpp's newest release is built on
+# its runner and uploaded over that asset (server.yml). Then e2a: audiocpp_own_version (lib/conf_models.py), so installs
 # download the new packages.
 name: audiocpp
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '0 12 * * 1'
   workflow_dispatch:
     inputs:
       version:

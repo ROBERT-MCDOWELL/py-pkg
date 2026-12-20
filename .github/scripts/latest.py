@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# The daily build workflows: what each target needs, judged on the release assets themselves.
+# The weekly build workflows: what each target needs, judged on the release assets themselves.
 #   latest.py check audiocpp|zonos2|zonos3|torch    the $TARGETS whose asset is not upstream's newest version
 #   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
 #   latest.py prune                                  torch: each $TARGETS wheel's older versions deleted, unless e2a uses them
@@ -41,7 +41,7 @@ TORCH_PKGS = ['torch', 'torchaudio', 'torchcodec']
 E2A = 'DrewThomasson/ebook2audiobook'
 # a wheel named in e2a's files: torchaudio-2.3.1+jetson5, torch-2.14.1%2Bvulkan-...
 E2A_WHEEL = re.compile(r'\b(?P<pkg>torch|torchaudio|torchcodec)-(?P<ver>\d[\w.]*?)(?:\+|%2B)(?P<tag>[a-z][a-z0-9.]*[a-z0-9])')
-HEADER = "Version of each asset, kept up to date by the daily build workflows (.github/workflows):\n\n| Asset | Version | sha256 |\n|---|---|---|\n"
+HEADER = "Version of each asset, kept up to date by the weekly build workflows (.github/workflows):\n\n| Asset | Version | sha256 |\n|---|---|---|\n"
 # a NOTICE the network kept us from reading: the target waits for the next check, a rebuild for a reset is hours
 UNREAD = 'unread'
 NETWORK = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError)
