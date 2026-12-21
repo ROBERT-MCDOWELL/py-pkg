@@ -143,7 +143,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: published wheels reused
         if: runner.os == 'Windows' && env.FORCE != 'true'
-        shell: powershell
+        # -ExecutionPolicy Bypass: the runner's .ps1 of the step does not load where running scripts is disabled
+        # (win-x64), as git.ps1
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; . '{0}'"
         run: |
           # the wheels already published: into dist\TARGET, where build-torch-vulkan.cmd takes them instead of building them
           $root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) 'py-pkg-build' }
