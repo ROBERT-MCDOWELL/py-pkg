@@ -55,7 +55,8 @@ Options (each one also works as the environment variable in brackets)
 
 Needs
   every machine: git, curl, python3 (uv, cmake, ninja, zig and Rust (rustup, for the zyphra-textnorm library that
-    zonos3-server links) are installed if missing; the Docker targets install Rust in their container)
+    zonos3-server links) are installed if missing: Rust in <src>/.rust when the machine has no cargo that runs; the
+    Docker targets install Rust in their container)
   aarch64 and linux-x64-cuda* targets: Docker (through sudo unless run as root), no GPU needed
   linux-x64-vulkan: Vulkan headers, SPIR-V headers, glslc, libvulkan.so, and more than 4 GB of RAM
     Fedora: dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel
@@ -276,11 +277,20 @@ pack(){ # $1 target, $2 OS (linux/macos); the folder zonos3-server-<target>/ hol
   [ "${CLEAN:-0}" = 1 ] && rm -rf "build-$t"
   true
 }
-rust_setup(){ # cargo for zyphra-textnorm, the Rust static library zonos3-server links: rustup's minimal profile if missing
+rust_setup(){ # cargo for zyphra-textnorm, the Rust static library zonos3-server links
+  # the machine's Rust when its cargo runs, else rustup's minimal profile in $SRC/.rust, for this script only: ~/.rustup,
+  # ~/.cargo and the shell's config stay as they are (a toolchain without a cargo that runs, "not applicable to the
+  # 'stable-...' toolchain", or one this user cannot write, is not repaired in place)
   export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-  command -v cargo >/dev/null && return 0
+  cargo --version >/dev/null 2>&1 && return 0
+  command -v cargo >/dev/null && echo "note: $(command -v cargo) does not run ($(cargo --version 2>&1 | head -1)), Rust of this script in $SRC/.rust"
+  export RUSTUP_HOME="$SRC/.rust/rustup" CARGO_HOME="$SRC/.rust/cargo"
+  export PATH="$CARGO_HOME/bin:$PATH"
+  cargo --version >/dev/null 2>&1 && return 0
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
-  command -v cargo >/dev/null || { echo "cargo could not be installed (rustup)"; exit 1; }
+  # bash still knows cargo as the one that did not run
+  hash -r
+  cargo --version >/dev/null 2>&1 || { echo "cargo could not be installed (rustup)"; exit 1; }
 }
 # ---- aarch64 and x64 CUDA: one Docker container per target, the image removed afterwards unless it was already there
 INNER=$(cat <<'EOF'
