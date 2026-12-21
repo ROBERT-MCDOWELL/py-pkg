@@ -96,6 +96,7 @@ Needs
   Linux: Docker (used directly as root, through sudo otherwise) and network access
     linux-aarch64-vulkan-qemu: QEMU arm64 binfmt (docker run --privileged --rm tonistiigi/binfmt --install arm64)
   macOS: Xcode Command Line Tools, git, curl, the LunarG Vulkan SDK (found in ~/VulkanSDK, or VULKAN_SDK=<sdk>/macOS)
+    the newest macOS SDK of the Command Line Tools or Xcode is built against (SDKROOT=<sdk> to choose): torch needs 15+
     macos-x86_64-vulkan torchcodec: Homebrew; the newest ffmpeg@N keg torchcodec accepts is installed automatically
   uv is installed if missing; Python versions come from uv (macOS) or the manylinux image (Linux)
   Vulkan install job on Linux: apt, dnf or pacman, through sudo when not root
@@ -160,6 +161,20 @@ macos_sdk(){  # VULKAN_SDK, else the newest ~/VulkanSDK/<ver>/macOS with MoltenV
     [ -n "$newest" ] || newest="$d"
   done < <(ls -d "$HOME"/VulkanSDK/*/macOS 2>/dev/null | sort -V -r)
   echo "$newest"
+}
+# torch's MPS code needs the macOS 15 SDK (MTLLanguageVersion3_2); the Command Line Tools' default SDK can be an older one
+# next to it (CLT 16 on macOS 14: MacOSX14.5.sdk, with MacOSX15.2.sdk unused)
+macos_sysroot(){  # SDKROOT, else the newest macOS SDK of the developer dir
+  if [ -n "${SDKROOT:-}" ]; then echo "$SDKROOT"; return 0; fi
+  local dev d v best
+  dev="$(xcode-select -p 2>/dev/null)" || return 0
+  best="$(for d in "$dev"/SDKs/MacOSX*.sdk "$dev"/Platforms/MacOSX.platform/Developer/SDKs/MacOSX*.sdk; do
+    [ -d "$d" ] || continue
+    v="$(xcrun --sdk "$d" --show-sdk-version 2>/dev/null)" || continue
+    echo "$v $d"
+  done | sort -V | tail -1 | cut -d' ' -f2-)"
+  [ -n "$best" ] || best="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)"
+  echo "$best"
 }
 codec_avcodec_ok(){  # libavcodec major -> ok if this torchcodec supports it (read from its checkout, 58..62 = FFmpeg 4..8 otherwise)
   local f majors="58 59 60 61 62"
@@ -469,7 +484,7 @@ build_torch(){
   # x86_64: MKL for BLAS/FFT like the official wheels (without it torch falls back to Eigen's BLAS, much slower matmuls).
   # pip's mkl-static links in statically; Linux threads it with GNU OpenMP like torch, macOS uses the sequential MKL
   # so no Intel OpenMP runtime is needed. Enabling it changes torch's config: reconfigure once (marker file)
-  local mkl=0 pfx
+  local mkl=0 fresh=0 pfx
   case "$TARGET" in
     *x86_64*) if "$PY" -m pip install -q mkl-static mkl-include; then mkl=1; else log "WARNING: MKL not installable here, torch keeps Eigen's slower BLAS"; fi;;
   esac
@@ -479,9 +494,14 @@ build_torch(){
       export CMAKE_PREFIX_PATH="$pfx${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
       if [ "$OS" = Darwin ]; then export MKL_THREADING=SEQ; fi
       if [ -f "$SRC/torch/build/CMakeCache.txt" ] && [ ! -f "$SRC/torch/build/.vk_mkl" ]; then
-        export CMAKE_FRESH=1
+        fresh=1
         log "torch: reconfiguring once to build with MKL - this recompiles a large part of ATen"
       fi
+    fi
+    # macOS: the cache holds the SDK's framework paths (-F), a tree from another SDK keeps compiling against it
+    if [ "$OS" = Darwin ] && [ -f "$SRC/torch/build/CMakeCache.txt" ] && [ "$(cat "$SRC/torch/build/.vk_sdk" 2>/dev/null)" != "$SDKROOT" ]; then
+      fresh=1
+      log "torch: reconfiguring once for the macOS SDK $SDKROOT - this recompiles most of torch"
     fi
     # USE_VULKAN_WRAPPER is Android-only in torch: desktop builds always link the Vulkan loader, hence the bundling
     export USE_VULKAN=1 USE_VULKAN_WRAPPER=0 USE_VULKAN_SHADERC_RUNTIME=0 USE_VULKAN_FP16_INFERENCE=0 USE_VULKAN_RELAXED_PRECISION=0
@@ -489,11 +509,15 @@ build_torch(){
     # link one library at a time: linking libtorch_cpu alone takes many GB next to the parallel compiles;
     # a build tree configured before this gets one reconfigure (compiled objects are kept)
     export CMAKE_JOB_POOLS="vk_link=1" CMAKE_JOB_POOL_LINK=vk_link
-    if [ -f "$SRC/torch/build/CMakeCache.txt" ] && ! grep -q CMAKE_JOB_POOL_LINK "$SRC/torch/build/CMakeCache.txt"; then export CMAKE_FRESH=1; fi
+    if [ -f "$SRC/torch/build/CMakeCache.txt" ] && ! grep -q CMAKE_JOB_POOL_LINK "$SRC/torch/build/CMakeCache.txt"; then fresh=1; fi
+    # a fresh configure: CMAKE_FRESH for torch's setup.py builds, up to 2.13, and no CMakeCache.txt for its scikit-build-core
+    # builds from 2.14 on, which no longer read CMAKE_FRESH; ninja keeps the objects whose commands did not change
+    if [ "$fresh" = 1 ]; then export CMAKE_FRESH=1; rm -f "$SRC/torch/build/CMakeCache.txt"; fi
     pip_wheel torch "$TORCH"
     echo "$WHL" > "$DIST/.whl"
   )
   if [ "$mkl" = 1 ]; then touch "$SRC/torch/build/.vk_mkl"; fi
+  if [ "$OS" = Darwin ]; then echo "$SDKROOT" > "$SRC/torch/build/.vk_sdk"; fi
   echo "$TORCH" > "$SRC/torch/build/.vk_tag"
   WHL="$(cat "$DIST/.whl")"
   if [ "$NO_BUNDLE" != 1 ]; then bundle_vulkan; fi
@@ -612,7 +636,11 @@ native_build(){  # target
         install_vulkan_macos
       fi
     fi
-    export VULKAN_SDK MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"
+    SDKROOT="$(macos_sysroot)"
+    [ -n "$SDKROOT" ] || die "no macOS SDK in $(xcode-select -p 2>/dev/null) (xcode-select --install)"
+    MAC_SDK="$(xcrun --sdk "$SDKROOT" --show-sdk-version 2>/dev/null || echo '?')"
+    case "$MAC_SDK" in [0-9].*|1[0-4].*) log "note: macOS SDK $MAC_SDK in $SDKROOT, torch's MPS code needs 15 or newer: update the Command Line Tools (softwareupdate --list)";; esac
+    export VULKAN_SDK SDKROOT MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"
     export PATH="$VULKAN_SDK/bin:$PATH"
     LOADER="$VULKAN_SDK/lib/libvulkan.1.dylib"
     if ! command -v uv >/dev/null 2>&1; then curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh; export PATH="$HOME/.local/bin:$PATH"; fi
@@ -621,7 +649,7 @@ native_build(){  # target
     LOADER="$VULKAN_SDK/lib/libvulkan.so.1"
   fi
   log "$TARGET: torch $TORCH, torchaudio $AUDIO, torchcodec $CODEC (+$SUFFIX), python $PYS, $JOBS jobs, packages: $PKGS"
-  log "Vulkan SDK $VULKAN_SDK, glslc $(command -v glslc), torchcodec FFmpeg: $(codec_mode "$TARGET")"
+  log "Vulkan SDK $VULKAN_SDK, glslc $(command -v glslc), torchcodec FFmpeg: $(codec_mode "$TARGET")$( [ "$OS" = Darwin ] && echo ", macOS SDK $MAC_SDK $SDKROOT")"
   local base_path="$PATH" clean_now="$CLEAN" venv interp
   BUILT=""
   for V in $PYS; do
