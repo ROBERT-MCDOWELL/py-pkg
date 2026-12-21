@@ -471,7 +471,8 @@ EOF
   log "bundled the Vulkan loader$( [ "$OS" = Darwin ] && echo ' + MoltenVK') into $name"
 }
 build_torch(){
-  [ -d "$SRC/torch/aten/src/ATen/native/vulkan" ] || die "torch $TORCH has no aten/src/ATen/native/vulkan - the Vulkan backend is gone from this tree, pick an older --torch"
+  # torch 2.16 dropped the Vulkan backend from its CMake (USE_VULKAN, cmake/VulkanCodegen.cmake), its sources stay unbuilt
+  [ -d "$SRC/torch/aten/src/ATen/native/vulkan" ] && [ -f "$SRC/torch/cmake/VulkanCodegen.cmake" ] || die "torch $TORCH no longer builds the Vulkan backend (no cmake/VulkanCodegen.cmake), pick an older --torch (2.15.0 is the last)"
   # a build tree from another torch version (or from before this marker existed) is started over once
   if [ -d "$SRC/torch/build" ] && [ "$(cat "$SRC/torch/build/.vk_tag" 2>/dev/null)" != "$TORCH" ]; then
     log "torch: build tree is not from $TORCH - removing it, full build"

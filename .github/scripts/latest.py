@@ -257,26 +257,24 @@ def check_server(project:str)->None:
     out('runners', json.dumps([dict(runner=r, targets=' '.join(ts)) for r, ts in runners.items()]))
     out('build', 'true' if matrix else 'false')
 
-def torch_vulkan(published:str)->str:
-    # the newest torch release that still has the Vulkan backend (build-torch-vulkan.sh stops on one without it)
+def torch_vulkan()->str:
+    # the newest torch release that still builds the Vulkan backend (build-torch-vulkan.sh stops on one without it):
+    # torch 2.16 dropped it from its CMake (USE_VULKAN, cmake/VulkanCodegen.cmake), aten/src/ATen/native/vulkan stays
+    # unbuilt. Not cut short at the newest +vulkan torch published here: that one may be such a wheel without Vulkan
     rels = api("repos/pytorch/pytorch/releases?per_page=30")
     tags = sorted((r['tag_name'][1:] for r in rels if not r['draft'] and not r['prerelease'] and re.fullmatch(r'v\d+\.\d+\.\d+', r['tag_name'])), key=vkey, reverse=True)
     for t in tags:
-        if published and vkey(t) <= vkey(published):
-            break
-        if gh('api', f"repos/pytorch/pytorch/contents/aten/src/ATen/native/vulkan?ref=v{t}", '--silent', check=False) is not None:
+        if gh('api', f"repos/pytorch/pytorch/contents/cmake/VulkanCodegen.cmake?ref=v{t}", '--silent', check=False) is not None:
             return t
-        print(f"::warning::torch {t} has no Vulkan backend (aten/src/ATen/native/vulkan): not built")
-    if not published:
-        sys.exit("no torch release with the Vulkan backend found")
-    return published
+        print(f"::warning::torch {t} no longer builds the Vulkan backend (no cmake/VulkanCodegen.cmake): not built")
+    sys.exit("no torch release with the Vulkan backend found")
 
 def check_torch()->None:
     pys = os.environ.get('PYS', '3.12').split()
     assets = {p: [a['name'] for a in (release(p) or {}).get('assets', [])] for p in TORCH_PKGS}
     published = max((m['ver'] for m in map(WHEEL.match, assets['torch']) if m and m['suffix'] == 'vulkan'), key=vkey, default='')
     vers = {
-        "torch": (os.environ.get('TORCH') or torch_vulkan(published)).removeprefix('v'),
+        "torch": (os.environ.get('TORCH') or torch_vulkan()).removeprefix('v'),
         "torchaudio": (os.environ.get('AUDIO') or latest_tag('pytorch/audio')).removeprefix('v'),
         "torchcodec": (os.environ.get('CODEC') or latest_tag('meta-pytorch/torchcodec')).removeprefix('v'),
     }

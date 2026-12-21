@@ -860,7 +860,9 @@ echo [vk-build] torch: build tree is not from %BT_WANT% - removing it, full buil
 rmdir /s /q "%SRC%\torch\build"
 :bt_tree_ok
 if /i not "%BK%"=="vulkan" goto :bt_vk_ok
+rem torch 2.16 dropped the Vulkan backend from its CMake (USE_VULKAN, cmake\VulkanCodegen.cmake), its sources stay unbuilt
 if not exist "%SRC%\torch\aten\src\ATen\native\vulkan" (echo [vk-build] ERROR: torch %TORCH% has no aten\src\ATen\native\vulkan - pick an older --torch & exit /b 1)
+if not exist "%SRC%\torch\cmake\VulkanCodegen.cmake" (echo [vk-build] ERROR: torch %TORCH% no longer builds the Vulkan backend ^(no cmake\VulkanCodegen.cmake^), pick an older --torch ^(2.15.0 is the last^) & exit /b 1)
 :bt_vk_ok
 if not exist "%SRC%\torch\requirements-build.txt" goto :bt_req
 "%PY%" -m pip install -q -r "%SRC%\torch\requirements-build.txt" || exit /b 1

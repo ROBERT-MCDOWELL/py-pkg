@@ -355,6 +355,7 @@ Each one is applied only where needed. Where a source file is patched, it is res
 | Windows: `C1002 compiler is out of heap space`, `C1356 unable to find mspdbcore.dll` or `LNK1102 out of memory` | All three mean MSVC ran out of memory. The default `--jobs` keeps 8 GB free for linking `torch_cpu.dll`, links run one at a time, and a failed torch build resumes once with 1 job. If it still fails, the commit limit (RAM + pagefile) is too small: set the pagefile to *System managed size* (System Properties → Advanced → Performance → Virtual memory) and reboot; the script warns when the pagefile adds under 8 GB |
 | `Filename too long`, or odd file-not-found errors on Windows | Enable long paths (see [Windows](#windows)) and use a short `--root`, e.g. `D:\ptv` |
 | `torch X has no aten/src/ATen/native/vulkan` | That torch version no longer contains the Vulkan backend; use an older `--torch` |
+| `torch X no longer builds the Vulkan backend` | torch 2.16 dropped the backend from its CMake (`USE_VULKAN`, `cmake/VulkanCodegen.cmake`) and kept its sources unbuilt, so a build would give a wheel without Vulkan; 2.15.0 is the last torch with it. The weekly check picks it by the same test |
 | Build broke after changing versions | Rerun with `--clean` |
 | `cpu blas: Eigen (slow)` in the probe | The wheel was built without MKL (an older build, or MKL not installable); rebuild torch with the current script |
 | `vulkan_available False` in the probe | No Vulkan driver on that machine; run `--list` on arm64 hosts to see the GPU status |
