@@ -364,6 +364,7 @@ host_probe(){  # target: install the built wheels into a host venv and run the o
   done
 }
 # ---------------------------------------------------------------- native build (in a manylinux container, or on a Mac)
+SVE_H=aten/src/ATen/cpu/vec/sve/vec_common_sve.h
 sync_repo(){  # name url version clean
   local path="$SRC/$1"
   if [ ! -d "$path/.git" ]; then git clone -c core.longpaths=true --recursive "$2" "$path"; fi
@@ -371,6 +372,10 @@ sync_repo(){  # name url version clean
   # builds rewrite tracked files (torchcodec <= 0.11 writes BUILD_VERSION into version.txt): restore them, or
   # switching to another tag is refused
   if ! git -C "$path" diff --quiet -- version.txt 2>/dev/null; then git -C "$path" checkout -q -- version.txt; fi
+  # the header patched by patch_sve_bf16: restored for another tag only, its new date would recompile most of ATen
+  if [ "$1" = torch ] && [ "$(git -C "$path" rev-parse HEAD)" != "$(git -C "$path" rev-parse -q --verify "v$3^{commit}")" ] && ! git -C "$path" diff --quiet -- "$SVE_H" 2>/dev/null; then
+    git -C "$path" checkout -q -- "$SVE_H"
+  fi
   if [ "$4" = 1 ]; then
     git -C "$path" reset -q --hard
     git -C "$path" clean -q -xdf
@@ -470,6 +475,15 @@ EOF
   [ -f "$DIST/$name" ] || die "repacking $name failed"
   log "bundled the Vulkan loader$( [ "$OS" = Darwin ] && echo ' + MoltenVK') into $name"
 }
+patch_sve_bf16(){
+  # GCC 14 (the manylinux image's) crashes on GridSamplerKernel.cpp for SVE256, "unrecognizable insn ... VNx8BF ...
+  # UNSPEC_IORF": it has no BF16 pattern for the shuffle it makes of interleave2<BFloat16>'s zips. The same zips on u16
+  # give the same instructions. A header already patched, or without these zips, is left as it is
+  local h="$SRC/torch/$SVE_H" bf='svzip[12]_bf16(a, b)'
+  if [ ! -f "$h" ] || ! grep -q "$bf" "$h"; then return 0; fi
+  sed -i 's/\(svzip[12]\)_bf16(a, b)/svreinterpret_bf16_u16(\1_u16(svreinterpret_u16_bf16(a), svreinterpret_u16_bf16(b)))/' "$h"
+  log "torch: BFloat16 interleave patched to u16 zips in $SVE_H (GCC 14 SVE256 crash)"
+}
 build_torch(){
   # torch 2.16 dropped the Vulkan backend from its CMake (USE_VULKAN, cmake/VulkanCodegen.cmake), its sources stay unbuilt
   [ -d "$SRC/torch/aten/src/ATen/native/vulkan" ] && [ -f "$SRC/torch/cmake/VulkanCodegen.cmake" ] || die "torch $TORCH no longer builds the Vulkan backend (no cmake/VulkanCodegen.cmake), pick an older --torch (2.15.0 is the last)"
@@ -478,6 +492,7 @@ build_torch(){
     log "torch: build tree is not from $TORCH - removing it, full build"
     rm -rf "$SRC/torch/build"
   fi
+  case "$TARGET" in linux-aarch64-*) patch_sve_bf16;; esac
   local r
   for r in requirements-build.txt requirements.txt; do
     if [ -f "$SRC/torch/$r" ]; then "$PY" -m pip install -q -r "$SRC/torch/$r"; fi
