@@ -2,6 +2,8 @@
 # The weekly build workflows: what each target needs, judged on the release assets themselves.
 #   latest.py check audiocpp|zonos2|zonos3|torch    the $TARGETS whose asset is not upstream's newest version
 #   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
+#   latest.py published PROJECT                      after the build jobs uploaded (server.yml): the $MATRIX targets
+#                                                    uploaded since $SINCE (check's output), the notes from NOTICEs
 #   latest.py prune                                  torch: each $TARGETS wheel's older versions deleted, unless e2a uses them
 #   latest.py ready                                  torch: can e2a's vulkan row move to the newest +vulkan torch published
 # A server package's version is the first line of its NOTICE (audio.cpp v0.9.8, zonos2.cpp v0.5.2, ZONOS3-Mini
@@ -245,6 +247,8 @@ def check_server(project:str)->None:
     out('version', version)
     out('dir', version[:7] if project == 'zonos3' else version)
     out('release', project)
+    # the build jobs upload their packages themselves: an asset updated since then is one of this run's
+    out('since', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     out('matrix', json.dumps(matrix))
     # a build job per runner: its script builds all of that runner's targets in one run (source, patches, tools set up once)
     runners = {}
@@ -319,6 +323,17 @@ def record(project:str, version:str, files:list[str])->None:
     for f in files:
         found[os.path.basename(f)] = (version, sha256(f))
     write_table(project, found)
+
+def published(project:str)->None:
+    # after the build jobs: the $MATRIX targets whose asset was uploaded since $SINCE (the report's BUILT), then the
+    # notes' table brought up to date from the NOTICE of each asset that changed
+    since = os.environ['SINCE']
+    rel = release(project)
+    new = {a['name'] for a in rel['assets'] if a['updated_at'] >= since}
+    built = [t['target'] for t in json.loads(os.environ['MATRIX']) if asset_name(project, t['target']) in new]
+    summary(f"### {rel['tag_name']}: uploaded since {since}\n" + ''.join(f"- {asset_name(project, t)}\n" for t in built))
+    out('built', ' '.join(built))
+    asset_versions(project, rel)
 
 def const(node:Optional[ast.AST])->Optional[str]:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
@@ -477,9 +492,11 @@ if __name__ == '__main__':
         check_server(sys.argv[2])
     elif cmd == 'record' and len(sys.argv) > 4 and sys.argv[2] in PROJECTS:
         record(sys.argv[2], sys.argv[3], sys.argv[4:])
+    elif cmd == 'published' and len(sys.argv) == 3 and sys.argv[2] in PROJECTS:
+        published(sys.argv[2])
     elif cmd == 'prune' and len(sys.argv) == 2:
         prune()
     elif cmd == 'ready' and len(sys.argv) == 2:
         ready()
     else:
-        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | prune | ready")
+        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | published PROJECT | prune | ready")

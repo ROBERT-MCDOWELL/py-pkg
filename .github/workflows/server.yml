@@ -4,9 +4,10 @@
 #            NOTICE, kept with its sha256 in the release notes) against upstream's newest one
 #   build    (self-hosted, one job per runner) all of its outdated targets in one run of build-*.sh --only "<targets>"
 #            (on Windows build-*.cmd): the source tree, its patches and the tools are set up once. The script stops at
-#            the first target that fails: the ones it built before are still published
-#   publish  (GitHub-hosted) the packages built over the assets of the same name, their version in the notes. A target
-#            that failed, or that its runner did not reach, keeps its asset and is built again on the next run
+#            the first target that fails: the ones it built before are still published. The packages go over the assets
+#            of the same name as soon as the job built them (release.js), without waiting for the other runners
+#   notes    (GitHub-hosted) once every build job is done: each asset's version in the notes, the targets uploaded. A
+#            target that failed, or that its runner did not reach, keeps its asset and is built again on the next run
 #   report   (GitHub-hosted) on a run that builds: a report when it starts (check) and one with each job's result,
 #            POSTed to build_reporter.lol, which mails them (report.py; secrets REPORT_URL, REPORT_KEY, the callers pass
 #            theirs with secrets: inherit)
@@ -48,6 +49,7 @@ jobs:
       script: ${{ steps.latest.outputs.script }}
       flag: ${{ steps.latest.outputs.flag }}
       release: ${{ steps.latest.outputs.release }}
+      since: ${{ steps.latest.outputs.since }}
     steps:
       - uses: actions/checkout@v5
       - id: latest
@@ -158,77 +160,40 @@ jobs:
           dir /b "%OUT%"
           if defined MISSING (echo ::error::not built:%MISSING%& exit /b 1)
           if not "%STATUS%"=="0" (echo ::error::%CMDSCRIPT% exited with %STATUS%& exit /b 1)
-      # the packages built, also when a later target failed. They are in $RUNNER_TEMP, emptied after the job: an upload
-      # that fails (a runner's DNS that does not resolve the blob storage, productionresultssa<N>.blob.core.windows.net)
-      # is tried again a minute later, under another name, the failed one may hold its own. publish takes both
-      # (<project>-*)
-      - id: upload
-        name: upload
-        uses: actions/upload-artifact@v6
+      # the packages built, also when a later target failed, into the release now: the other runners are not waited
+      # for. Each one as <name>.part, then in place of the asset of the same name; a file that fails, again a minute
+      # later, 3 times in all (.github/scripts/release.js). They are in $RUNNER_TEMP, emptied after the job
+      - name: upload to the release
         if: ${{ !cancelled() && (steps.build.outputs.dir || steps.build-windows.outputs.dir) }}
-        continue-on-error: true
+        uses: actions/github-script@v8
+        env:
+          PACKAGES: ${{ steps.build.outputs.dir || steps.build-windows.outputs.dir }}
+          RELEASE: ${{ needs.check.outputs.release }}
         with:
-          name: ${{ inputs.project }}-${{ matrix.runner }}
-          path: ${{ steps.build.outputs.dir || steps.build-windows.outputs.dir }}
-          if-no-files-found: ignore
-          # .tar.gz / .zip already
-          compression-level: 0
-          retention-days: 3
-      # skipped when the upload went through. bash, on Windows pwsh or powershell: sleep in both
-      - name: 'upload again if it failed: wait a minute'
-        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
-        run: |
-          echo "::warning::upload of ${{ inputs.project }}-${{ matrix.runner }} failed, again in a minute"
-          sleep 60
-      - name: upload again if it failed
-        uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
-        with:
-          name: ${{ inputs.project }}-${{ matrix.runner }}-retry
-          path: ${{ steps.build.outputs.dir || steps.build-windows.outputs.dir }}
-          if-no-files-found: ignore
-          compression-level: 0
-          retention-days: 3
-  publish:
-    # the targets that built, even when another one failed: each asset's version is in the notes
+          script: |
+            const fs = require('fs')
+            const path = require('path')
+            const files = fs.readdirSync(process.env.PACKAGES).map(n => path.join(process.env.PACKAGES, n))
+            await require('./.github/scripts/release.js')({github, context, core}, files, {release: () => process.env.RELEASE})
+  notes:
+    # once every build job is done, even when one failed: the targets uploaded since check (the report's BUILT), the
+    # version of each asset that changed (its NOTICE) in the notes
     needs: [check, build]
     if: ${{ !cancelled() && needs.check.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     outputs:
-      built: ${{ steps.upload.outputs.built }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      PROJECT: ${{ inputs.project }}
-      VERSION: ${{ needs.check.outputs.version }}
-      RELEASE: ${{ needs.check.outputs.release }}
+      built: ${{ steps.published.outputs.built }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: ${{ inputs.project }}-*
-          path: packages
-          merge-multiple: true
-      - name: upload over the assets of the same name
-        id: upload
-        run: |
-          shopt -s nullglob
-          pkgs=(packages/*)
-          [ ${#pkgs[@]} -gt 0 ] || { echo "::error::no target was built"; exit 1; }
-          ls -l "${pkgs[@]}"
-          gh release upload "$RELEASE" --clobber "${pkgs[@]}"
-          python3 .github/scripts/latest.py record "$PROJECT" "$VERSION" "${pkgs[@]}"
-          {
-            echo "### $RELEASE: $VERSION uploaded"
-            for p in "${pkgs[@]}"; do echo "- ${p#packages/}"; done
-          } >> "$GITHUB_STEP_SUMMARY"
-          # the targets uploaded, for the report: <project>-server-<target>.tar.gz / .zip
-          built=""
-          for p in "${pkgs[@]}"; do n="${p#packages/$PROJECT-server-}"; n="${n%.tar.gz}"; built="$built ${n%.zip}"; done
-          echo "built=${built# }" >> "$GITHUB_OUTPUT"
+      - id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ needs.check.outputs.since }}
+          MATRIX: ${{ needs.check.outputs.matrix }}
+        run: python3 .github/scripts/latest.py published "${{ inputs.project }}"
   report:
     # the end of a run that built, or whose check failed: each job's result, to build_reporter.lol
-    needs: [check, build, publish]
+    needs: [check, build, notes]
     if: ${{ always() && (needs.check.outputs.build == 'true' || needs.check.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
@@ -244,6 +209,6 @@ jobs:
           PROJECT: ${{ inputs.project }}
           VERSION: ${{ needs.check.outputs.version }}
           MATRIX: ${{ needs.check.outputs.matrix }}
-          # the targets publish uploaded: the build jobs are one per runner, not one per target
-          BUILT: ${{ needs.publish.outputs.built }}
+          # the targets the build jobs uploaded (notes): the build jobs are one per runner, not one per target
+          BUILT: ${{ needs.notes.outputs.built }}
         run: python3 .github/scripts/report.py end

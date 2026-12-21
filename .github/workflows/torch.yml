@@ -1,10 +1,11 @@
 # Weekly: the wheels (build-torch-vulkan.sh, on Windows build-torch-vulkan.cmd) of the newest torch that still has the
 # Vulkan backend, the newest torchaudio and the newest torchcodec, for every target below whose wheels of those versions
 # are not in the torch / torchaudio / torchcodec releases yet. Each target builds on its runner; a wheel already
-# published is reused instead of rebuilt; new wheels are added next to the others. Every run, an older version of a
-# wheel (same package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest
-# release, no longer installs it; while it does, or e2a cannot be read, it stays. Then whether e2a's vulkan row can move
-# to the newest +vulkan torch here (every vulkan target's wheels published): the summary says, e2a is not written.
+# published is reused instead of rebuilt; new wheels are added next to the others as soon as their target is built,
+# without waiting for the other targets (.github/scripts/release.js). Every run, an older version of a wheel (same
+# package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest release, no
+# longer installs it; while it does, or e2a cannot be read, it stays. Then whether e2a's vulkan row can move to the
+# newest +vulkan torch here (every vulkan target's wheels published): the summary says, e2a is not written.
 # Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
 # ~/py-pkg-build, on Windows py-pkg-build at the root of the runner's drive: torch's paths pass Windows' 260 characters
 # under a service's profile). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
@@ -182,50 +183,23 @@ jobs:
             if not defined F (echo ::error::no %%p+%SUFFIX% %PLAT% wheel in %DIST%& exit /b 1)
           )
           >>"%GITHUB_OUTPUT%" echo EOF
-      - uses: actions/upload-artifact@v6
+      # the target's wheels into the torch, torchaudio and torchcodec releases, next to the other versions, as soon as
+      # they are built: the other targets are not waited for. A wheel already there stays (its name is its version),
+      # unless force. Each one as <name>.part, then under its name; one that fails, again a minute later, 3 times in
+      # all (.github/scripts/release.js)
+      - name: upload to the releases
+        uses: actions/github-script@v8
+        env:
+          WHEELS: ${{ steps.build.outputs.paths || steps.build-windows.outputs.paths }}
         with:
-          name: torch-${{ matrix.target }}
-          path: ${{ steps.build.outputs.paths || steps.build-windows.outputs.paths }}
-          if-no-files-found: error
-          # wheels are zips already
-          compression-level: 0
-          retention-days: 3
-  publish:
-    # the targets that built, even when another one failed: the wheels carry their version
-    needs: [check, build]
-    if: ${{ !cancelled() && needs.check.outputs.build == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      FORCE: ${{ inputs.force == true }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: torch-*
-          path: wheels
-          merge-multiple: true
-      - name: upload to the torch, torchaudio and torchcodec releases, next to the other versions
-        run: |
-          shopt -s nullglob
-          declare -A have
-          for r in torch torchaudio torchcodec; do have[$r]="$(gh release view "$r" --json assets --jq '.assets[].name')"; done
-          for w in wheels/*.whl; do
-            n="$(basename "$w")"
-            r="${n%%-*}"
-            if [ "$FORCE" != true ] && grep -qxF "$n" <<<"${have[$r]}"; then
-              echo "already in $r: $n"
-            else
-              gh release upload "$r" --clobber "$w"
-              echo "- $r: $n" >> "$GITHUB_STEP_SUMMARY"
-            fi
-          done
-
+          script: |
+            const files = process.env.WHEELS.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+            await require('./.github/scripts/release.js')({github, context, core}, files, {release: n => n.split('-')[0], skip: process.env.FORCE !== 'true'})
   prune:
-    # every run, built or not: the older versions of each target's wheels that e2a no longer installs, then the e2a bump
-    needs: [check, publish]
-    if: ${{ !cancelled() && needs.check.result == 'success' && needs.publish.result != 'failure' }}
+    # every run, built or not, once every build job is done: the older versions of each target's wheels that e2a no
+    # longer installs, then the e2a bump
+    needs: [check, build]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -242,7 +216,7 @@ jobs:
         run: python3 .github/scripts/latest.py ready
   report:
     # the end of a run that built, or whose check failed: each job's result, to build_reporter.lol
-    needs: [check, build, publish, prune]
+    needs: [check, build, prune]
     if: ${{ always() && (needs.check.outputs.build == 'true' || needs.check.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:

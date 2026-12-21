@@ -7,7 +7,7 @@
 # X-Build-Signature: sha1=<HMAC-SHA1 of the body, hex> (build_reporter.lol runs on PHP 4: no SHA-256 there). Without
 # them nothing is sent; a report that cannot be sent is a warning, never a failed run.
 # env: GH_TOKEN (gh, end), PROJECT, VERSION, MATRIX (JSON list of {target, runner}), BUILT (servers, end: the targets
-#      publish uploaded, space separated; unset for torch, whose build jobs are one per target), GITHUB_* (the run)
+#      the build jobs uploaded, space separated; unset for torch, whose build jobs are one per target), GITHUB_* (the run)
 import hashlib
 import hmac
 import http.client
@@ -104,7 +104,7 @@ def end()->None:
         built = sum(j['name'] in names and j['conclusion'] == 'success' for j in found)
         word = 'built'
     else:
-        # the servers: a build job per runner, the targets publish uploaded in BUILT; a row for each target
+        # the servers: a build job per runner, the targets uploaded in BUILT; a row for each target
         done = set(uploaded.split())
         built = sum(t['target'] in done for t in matrix)
         word = 'uploaded'

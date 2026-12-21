@@ -3,7 +3,8 @@ python wheels and binary prebuilts not officially available.
 ## Weekly builds
 
 `.github/workflows/` checks every Monday at 12:00 UTC the version of each asset against upstream's newest one, builds
-the outdated targets on the self-hosted runners and uploads them here:
+the outdated targets on the self-hosted runners and uploads them here, each build job as soon as it has built its
+packages or wheels, without waiting for the other runners:
 
 | Workflow | Upstream | Release |
 |---|---|---|
