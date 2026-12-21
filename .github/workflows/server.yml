@@ -49,7 +49,7 @@ jobs:
       flag: ${{ steps.latest.outputs.flag }}
       release: ${{ steps.latest.outputs.release }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: latest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,7 +88,7 @@ jobs:
       BUILD_ROOT: ${{ vars.BUILD_ROOT }}
       JOBS: ${{ vars.BUILD_JOBS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # git on PATH for build-*.cmd, which a runner service may not see (.github/scripts/git.ps1)
       - name: git
         if: runner.os == 'Windows'
@@ -164,7 +164,7 @@ jobs:
       # (<project>-*)
       - id: upload
         name: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: ${{ !cancelled() && (steps.build.outputs.dir || steps.build-windows.outputs.dir) }}
         continue-on-error: true
         with:
@@ -181,7 +181,7 @@ jobs:
           echo "::warning::upload of ${{ inputs.project }}-${{ matrix.runner }} failed, again in a minute"
           sleep 60
       - name: upload again if it failed
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         with:
           name: ${{ inputs.project }}-${{ matrix.runner }}-retry
@@ -203,8 +203,8 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       RELEASE: ${{ needs.check.outputs.release }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: ${{ inputs.project }}-*
           path: packages
@@ -235,7 +235,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: report, each job's result
         env:
           GH_TOKEN: ${{ github.token }}

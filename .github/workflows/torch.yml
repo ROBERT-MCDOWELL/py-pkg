@@ -62,7 +62,7 @@ jobs:
       audio: ${{ steps.latest.outputs.audio }}
       codec: ${{ steps.latest.outputs.codec }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: latest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,7 +104,7 @@ jobs:
       BUILD_ROOT: ${{ vars.BUILD_ROOT }}
       JOBS: ${{ vars.BUILD_JOBS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # git on PATH for build-torch-vulkan.cmd, which a runner service may not see (.github/scripts/git.ps1)
       - name: git
         if: runner.os == 'Windows'
@@ -182,7 +182,7 @@ jobs:
             if not defined F (echo ::error::no %%p+%SUFFIX% %PLAT% wheel in %DIST%& exit /b 1)
           )
           >>"%GITHUB_OUTPUT%" echo EOF
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: torch-${{ matrix.target }}
           path: ${{ steps.build.outputs.paths || steps.build-windows.outputs.paths }}
@@ -200,8 +200,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       FORCE: ${{ inputs.force == true }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: torch-*
           path: wheels
@@ -231,7 +231,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: older wheels e2a no longer uses, deleted
         run: |
           set -o pipefail
@@ -249,7 +249,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: report, each job's result
         env:
           GH_TOKEN: ${{ github.token }}
