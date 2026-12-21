@@ -59,7 +59,7 @@ chmod +x build-torch-vulkan.sh
 
 **Apple Silicon: run it from a native arm64 terminal.** The script stops when its shell runs under Rosetta, because the build would target x86_64 instead of arm64. Check with `uname -m`: it must print `arm64`. If it prints `x86_64`, open Terminal's Get Info in Finder (Applications → Utilities → Terminal) and untick "Open using Rosetta", or start a native shell with `arch -arm64 /bin/zsh`. Homebrew must be the native one in `/opt/homebrew` too.
 
-You need the Xcode Command Line Tools (`xcode-select --install`), git and curl. When none is found in `~/VulkanSDK`, the script installs the LunarG Vulkan SDK there, checksum-verified. The SDK brings MoltenVK, the loader and `glslc`.
+You need the Xcode Command Line Tools (`xcode-select --install`), git and curl. When none is found in `~/VulkanSDK`, the script installs the LunarG Vulkan SDK there, checksum-verified. The SDK brings MoltenVK, the loader and `glslc`. From SDK 1.4.370 MoltenVK is an optional component (`com.lunarg.vulkan.moltenvk`) that an install only has when it is named: the script names it, takes the newest SDK in `~/VulkanSDK` that has MoltenVK, and adds it with the SDK's own `MaintenanceTool` to one that has none; if that fails, it installs the latest SDK with MoltenVK next to it (`~/VulkanSDK/<version>-moltenvk` when `<version>` is the one without), the other stays. An SDK named with `VULKAN_SDK` is only added MoltenVK to.
 
 - **Intel Mac:** torchcodec needs a local FFmpeg it supports. With Homebrew present, the script installs one itself (see [torchcodec and FFmpeg](#torchcodec-and-ffmpeg)); `--no-install-ffmpeg` turns that off.
 - **Optional:** `brew install libomp` gives torch multi-threaded CPU ops.
@@ -117,7 +117,7 @@ The two scripts share every option, except those marked `.sh` only or `.cmd` onl
 | `--force` | `FORCE=1` | | Rebuild a package even when its wheel for this version, suffix and Python is already in `dist/`. By default such a package is skipped entirely, with no sync and no build, and its wheel is installed into the build venv for the packages after it |
 | `--codec-ffmpeg MODE` | `CODEC_FFMPEG` | `auto` | Where torchcodec's FFmpeg comes from, see [torchcodec and FFmpeg](#torchcodec-and-ffmpeg) |
 | `--no-bundle` | `NO_BUNDLE=1` | | Don't put the Vulkan loader (macOS: plus MoltenVK) into the torch wheel |
-| `--no-install-sdk` | `INSTALL_SDK=0` | installs it | Don't install the LunarG SDK when it's missing (macOS, Windows) |
+| `--no-install-sdk` | `INSTALL_SDK=0` | installs it | Don't install the LunarG SDK when it's missing (macOS, Windows), nor MoltenVK into a macOS SDK without it |
 | `--no-install-ffmpeg` | `INSTALL_FFMPEG=0` | installs it | macOS: don't install a Homebrew `ffmpeg@N` keg for the torchcodec build. Windows: don't fetch an FFmpeg for torchcodec, neither to build against on arm64 nor to run with |
 | `--cuda X.Y.Z` | `CUDA_VER` | `13.4.3` | CUDA release for `cuda`, from NVIDIA's redistributable archives; Windows on ARM needs 13.4.1 or newer (`.cmd` only) |
 | `--cudnn VER` | `CUDNN_VER` | `9.28.1` | cuDNN release for `cuda`, `0` for none (`.cmd` only) |

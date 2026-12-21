@@ -23,6 +23,8 @@ CODEC_FFMPEG="${CODEC_FFMPEG:-auto}"
 MACOS_MIN="${MACOS_MIN:-11.0}"
 INSTALL_VK="${INSTALL_VK:-auto}"
 INSTALL_SDK="${INSTALL_SDK:-1}"
+# macOS: an SDK the caller named (VULKAN_SDK=<sdk>/macOS) is only added MoltenVK to, never replaced
+USER_SDK="${VULKAN_SDK:-}"
 INSTALL_FFMPEG="${INSTALL_FFMPEG:-1}"
 FORCE="${FORCE:-0}"
 LIST=0
@@ -75,9 +77,10 @@ Options taking a value accept both --option=VALUE and --option VALUE            
   --no-bundle             do not put the Vulkan loader (macOS: + MoltenVK) into the torch wheel   [NO_BUNDLE=1]
   --macos-min X.Y         oldest macOS the wheels run on                                   [MACOS_MIN] default: $MACOS_MIN
   --keep-images           keep the Docker images this run pulled                           [KEEP_IMAGES=1] default: removed
-  --no-install-sdk        macOS: do not install the LunarG SDK when it is missing          [INSTALL_SDK=0] default: installs it
+  --no-install-sdk        macOS: do not install the LunarG SDK or its MoltenVK if missing  [INSTALL_SDK=0] default: installs it
   --no-install-ffmpeg     macOS: do not install an ffmpeg@N keg for torchcodec             [INSTALL_FFMPEG=0] default: installs it
-                          (latest SDK into ~/VulkanSDK, checksum-verified; brings MoltenVK, the loader and glslc)
+                          (latest SDK into ~/VulkanSDK, checksum-verified, with MoltenVK, the loader and glslc; an
+                          SDK without MoltenVK, an optional component from 1.4.370, gets it from its MaintenanceTool)
   --install-vulkan        run the Vulkan install job on any host                           [INSTALL_VK=1]
   --no-install-vulkan     never run it                                                     [INSTALL_VK=0]  default: arm64/aarch64 hosts
                           macOS: reports whether the GPU has Metal (MoltenVK runs on it)
@@ -145,9 +148,18 @@ if [ "$LIST" != 1 ]; then
   [ -n "$TORCH" ] || die "--torch=VER is required, e.g. --torch=2.14.1 (see --help)"
   if want torchcodec && [ -z "$CODEC" ]; then die "--torchcodec=VER is required when torchcodec is built, e.g. --torchcodec=0.17.0 (or leave it out of --pkgs)"; fi
 fi
-macos_sdk(){
+# MoltenVK, Vulkan on Metal: in the SDK's core up to 1.4.363, from 1.4.370 an optional component that an install has
+# only when named (LunarG's getting_started, "Installing Optional Components")
+MVK=com.lunarg.vulkan.moltenvk
+sdk_ok(){ [ -f "$1/include/vulkan/vulkan.h" ] && [ -f "$1/lib/libMoltenVK.dylib" ]; }
+macos_sdk(){  # VULKAN_SDK, else the newest ~/VulkanSDK/<ver>/macOS with MoltenVK, else the newest one
   if [ -n "${VULKAN_SDK:-}" ]; then echo "$VULKAN_SDK"; return 0; fi
-  ls -d "$HOME"/VulkanSDK/*/macOS 2>/dev/null | sort -V | tail -1 || true
+  local d newest=""
+  while IFS= read -r d; do
+    if [ -f "$d/lib/libMoltenVK.dylib" ]; then echo "$d"; return 0; fi
+    [ -n "$newest" ] || newest="$d"
+  done < <(ls -d "$HOME"/VulkanSDK/*/macOS 2>/dev/null | sort -V -r)
+  echo "$newest"
 }
 codec_avcodec_ok(){  # libavcodec major -> ok if this torchcodec supports it (read from its checkout, 58..62 = FFmpeg 4..8 otherwise)
   local f majors="58 59 60 61 62"
@@ -273,11 +285,25 @@ install_vulkan_linux(){
     log "WARNING: still no Vulkan device after installing - the driver may need a newer Mesa or kernel (see vulkaninfo --summary)"
   fi
 }
-install_vulkan_macos(){
-  local ver tmp app exe exp got
+add_moltenvk(){  # $1 an SDK's macOS folder without MoltenVK: the component added by the SDK's own MaintenanceTool
+  local tool="${1%/macOS}/MaintenanceTool.app/Contents/MacOS/MaintenanceTool"
+  [ -x "$tool" ] || { log "no MaintenanceTool in ${1%/macOS} to add MoltenVK with"; return 1; }
+  log "adding MoltenVK ($MVK) to the Vulkan SDK in ${1%/macOS}"
+  # copy_only=1: nothing into /usr/local, no sudo
+  "$tool" --accept-licenses --default-answer --confirm-command install "$MVK" copy_only=1 || true
+  sdk_ok "$1" || { log "the MaintenanceTool did not add MoltenVK to ${1%/macOS}"; return 1; }
+}
+install_vulkan_macos(){  # the latest SDK with MoltenVK into ~/VulkanSDK/<ver> (<ver>-moltenvk next to one without it): VULKAN_SDK
+  local ver root tmp app exe exp got
   ver="$(curl -fsSL https://vulkan.lunarg.com/sdk/latest/mac.txt)" || die "cannot reach vulkan.lunarg.com"
+  root="$HOME/VulkanSDK/$ver"
+  if [ -e "$root" ]; then
+    root="$root-moltenvk"
+    # an earlier attempt that did not finish: macos_sdk would have taken a whole one
+    [ -e "$root" ] && rm -rf "$root"
+  fi
   tmp="$(mktemp -d)"
-  log "installing the LunarG Vulkan SDK $ver into $HOME/VulkanSDK/$ver"
+  log "installing the LunarG Vulkan SDK $ver, MoltenVK included, into $root"
   curl -fL -o "$tmp/vulkan_sdk.zip" "https://sdk.lunarg.com/sdk/download/$ver/mac/vulkan_sdk.zip"
   exp="$(curl -fsSL "https://sdk.lunarg.com/sdk/sha/$ver/mac/vulkan_sdk.zip.txt" 2>/dev/null | awk '{print $1; exit}' || true)"
   if [ ${#exp} = 64 ]; then
@@ -290,9 +316,15 @@ install_vulkan_macos(){
   app="$(find "$tmp" -maxdepth 2 -name '*.app' -type d | head -1)"
   [ -n "$app" ] || die "no installer app inside vulkan_sdk.zip"
   exe="$(ls "$app/Contents/MacOS/" | head -1)"
-  "$app/Contents/MacOS/$exe" --root "$HOME/VulkanSDK/$ver" --accept-licenses --default-answer --confirm-command install
+  if ! "$app/Contents/MacOS/$exe" --root "$root" --accept-licenses --default-answer --confirm-command install "$MVK" copy_only=1; then
+    # an SDK before 1.4.370 has no such component: MoltenVK is in its core
+    log "no $MVK component in SDK $ver, installing its default components"
+    rm -rf "$root"
+    "$app/Contents/MacOS/$exe" --root "$root" --accept-licenses --default-answer --confirm-command install copy_only=1
+  fi
   rm -rf "$tmp"
-  [ -f "$HOME/VulkanSDK/$ver/macOS/include/vulkan/vulkan.h" ] || die "the SDK install did not produce $HOME/VulkanSDK/$ver/macOS"
+  sdk_ok "$root/macOS" || die "the SDK install did not produce $root/macOS with MoltenVK"
+  VULKAN_SDK="$root/macOS"
 }
 host_probe(){  # target: install the built wheels into a host venv and run the op probe on this host's GPU
   local T="$1" venv w
@@ -572,8 +604,13 @@ native_build(){  # target
   export USE_CUDA=0 USE_ROCM=0 USE_XPU=0 USE_CUDNN=0 USE_NCCL=0 ENABLE_CUDA=0
   if [ "$OS" = Darwin ]; then
     VULKAN_SDK="$(macos_sdk)"
-    if [ -z "$VULKAN_SDK" ] || [ ! -f "$VULKAN_SDK/include/vulkan/vulkan.h" ]; then
-      if [ "$INSTALL_SDK" = 1 ]; then install_vulkan_macos; VULKAN_SDK="$(macos_sdk)"; else die "no Vulkan SDK (see --help)"; fi
+    if ! sdk_ok "$VULKAN_SDK"; then
+      [ "$INSTALL_SDK" = 1 ] || die "no Vulkan SDK with MoltenVK (see --help)"
+      # an SDK without MoltenVK: added to it, else the latest SDK with it next to it (VULKAN_SDK of the caller: added only)
+      if [ ! -f "$VULKAN_SDK/include/vulkan/vulkan.h" ] || ! add_moltenvk "$VULKAN_SDK"; then
+        [ -z "$USER_SDK" ] || die "VULKAN_SDK=$USER_SDK has no MoltenVK and its MaintenanceTool did not add it ($MVK)"
+        install_vulkan_macos
+      fi
     fi
     export VULKAN_SDK MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"
     export PATH="$VULKAN_SDK/bin:$PATH"
@@ -701,7 +738,7 @@ missing(){
       else
         [ -x "$sdk/bin/glslc" ] || m="$m glslc in $sdk/bin,"
         [ -f "$sdk/lib/libvulkan.1.dylib" ] || m="$m Vulkan loader in $sdk/lib,"
-        [ -f "$sdk/lib/libMoltenVK.dylib" ] || m="$m MoltenVK in $sdk/lib,"
+        [ -f "$sdk/lib/libMoltenVK.dylib" ] || [ "$INSTALL_SDK" = 1 ] || m="$m MoltenVK in $sdk/lib (or drop --no-install-sdk),"
       fi
       if want torchcodec && [ "$CODEC_FFMPEG" = local ] && ! local_ffmpeg && ! can_brew_ffmpeg; then m="$m usable FFmpeg - $(ffmpeg_hint),"; fi;;
   esac
@@ -709,7 +746,8 @@ missing(){
 }
 note(){
   case "$1" in *-qemu) echo " (only with --only)";; esac
-  case "$1" in macos-*) if [ "$INSTALL_SDK" = 1 ] && [ ! -f "$(macos_sdk)/include/vulkan/vulkan.h" ]; then echo " (installs the Vulkan SDK first)"; fi;; esac
+  case "$1" in macos-*) if [ "$INSTALL_SDK" = 1 ] && [ ! -f "$(macos_sdk)/include/vulkan/vulkan.h" ]; then echo " (installs the Vulkan SDK first)"
+    elif [ "$INSTALL_SDK" = 1 ] && ! sdk_ok "$(macos_sdk)"; then echo " (adds MoltenVK to the Vulkan SDK first)"; fi;; esac
   if want torchcodec && [ "$(codec_mode "$1")" = skip ]; then echo " (torchcodec skipped: $(ffmpeg_hint))"; fi
   if want torchcodec && [ "$(codec_mode "$1")" = local ] && ! local_ffmpeg; then echo " (installs a torchcodec-compatible ffmpeg@N with Homebrew)"; fi
 }
