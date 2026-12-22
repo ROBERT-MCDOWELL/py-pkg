@@ -39,12 +39,13 @@ concurrency:
 env:
   # runner label of each target, the platform tag of its wheels, and their local tag (suffix, default vulkan). Windows
   # targets are build-torch-vulkan.cmd's windows-<x64|arm64>-<vulkan|cpu|cuda>, built natively only: an x64 runner for
-  # windows-x64-*, GitHub's arm64 one (windows-11-arm) for windows-arm64-*; cu134 is the script's CUDA 13.4 default. On
-  # macOS e2a takes the +vulkan torch ahead of MPS once its version's wheel is here (MPS stays enabled in it)
+  # windows-x64-*, GitHub's arm64 one (windows-11-arm) for windows-arm64-*; cu134 is the script's CUDA 13.4 default.
+  # linux-aarch64-vulkan is on GitHub's arm64 Linux runner (ubuntu-24.04-arm). On macOS e2a takes the +vulkan torch ahead
+  # of MPS once its version's wheel is here (MPS stays enabled in it)
   TARGETS: >-
     [
       {"target": "linux-x86_64-vulkan", "runner": "node5", "plat": "manylinux_2_28_x86_64"},
-      {"target": "linux-aarch64-vulkan", "runner": "node1000-gpu", "plat": "manylinux_2_28_aarch64"},
+      {"target": "linux-aarch64-vulkan", "runner": "ubuntu-24.04-arm", "plat": "manylinux_2_28_aarch64"},
       {"target": "macos-x86_64-vulkan", "runner": "mac-intel", "plat": "macosx_11_0_x86_64"},
       {"target": "macos-arm64-vulkan", "runner": "mac-arm64", "plat": "macosx_11_0_arm64"},
       {"target": "windows-x64-vulkan", "runner": "win-x64", "plat": "win_amd64"},
@@ -89,8 +90,8 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.check.outputs.matrix) }}
     name: ${{ matrix.target }} (${{ matrix.runner }})
-    # windows-11-arm is GitHub's own runner, every other label a self-hosted one
-    runs-on: ${{ startsWith(matrix.runner, 'windows-11') && matrix.runner || fromJSON(format('["self-hosted", "{0}"]', matrix.runner)) }}
+    # windows-11-arm and ubuntu-24.04-arm are GitHub's own runners, every other label a self-hosted one
+    runs-on: ${{ (startsWith(matrix.runner, 'windows-11') || startsWith(matrix.runner, 'ubuntu-')) && matrix.runner || fromJSON(format('["self-hosted", "{0}"]', matrix.runner)) }}
     # a whole torch build on an ARM board takes a day or more; a self-hosted job may run up to 5 days,
     # one on GitHub's runner is stopped at 6 hours
     timeout-minutes: 4320

@@ -2,7 +2,8 @@
 # zonos2.yml and zonos3.yml:
 #   check    (GitHub-hosted) the version of each target's asset in the project's release (the first line of its
 #            NOTICE, kept with its sha256 in the release notes) against upstream's newest one
-#   build    (self-hosted, windows-arm64-* on GitHub's windows-11-arm; one job per runner) all of its outdated targets
+#   build    (self-hosted, windows-arm64-* on GitHub's windows-11-arm, Linux aarch64 and Jetson on its
+#            ubuntu-24.04-arm; one job per runner, on ubuntu-24.04-arm one per target) all of its outdated targets
 #            in one run of build-*.sh --only "<targets>" (on Windows build-*.cmd): the source tree, its patches and the
 #            tools are set up once. The script stops at the first target that fails: the ones it built before are still
 #            published. The packages go over the assets of the same name as soon as the job built them (release.js),
@@ -76,11 +77,11 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.check.outputs.runners) }}
-    name: ${{ matrix.runner }}
-    # windows-11-arm is GitHub's own runner, every other label a self-hosted one
-    runs-on: ${{ startsWith(matrix.runner, 'windows-11') && matrix.runner || fromJSON(format('["self-hosted", "{0}"]', matrix.runner)) }}
-    # a runner's targets one after the other, CUDA and Jetson ones take hours each on an ARM board: the 5 days a
-    # self-hosted job may run, one on GitHub's runner is stopped at 6 hours
+    name: ${{ matrix.name }}
+    # windows-11-arm and ubuntu-24.04-arm are GitHub's own runners, every other label a self-hosted one
+    runs-on: ${{ (startsWith(matrix.runner, 'windows-11') || startsWith(matrix.runner, 'ubuntu-')) && matrix.runner || fromJSON(format('["self-hosted", "{0}"]', matrix.runner)) }}
+    # a runner's targets one after the other, CUDA ones take hours each: the 5 days a self-hosted job may run, one
+    # on GitHub's runner is stopped at 6 hours
     timeout-minutes: 7200
     env:
       PROJECT: ${{ inputs.project }}

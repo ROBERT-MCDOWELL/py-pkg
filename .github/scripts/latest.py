@@ -220,6 +220,8 @@ def outdated(project:str, have:Optional[str], version:str, explicit:bool, compar
         return compared[have] in ('ahead', 'diverged', 'unknown')
     return vkey(version) > vkey(have)
 
+PER_TARGET = ('ubuntu-24.04-arm',)
+
 def check_server(project:str)->None:
     cfg = PROJECTS[project]
     want = os.environ.get('VERSION', '').strip()
@@ -250,11 +252,13 @@ def check_server(project:str)->None:
     # the build jobs upload their packages themselves: an asset updated since then is one of this run's
     out('since', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()))
     out('matrix', json.dumps(matrix))
-    # a build job per runner: its script builds all of that runner's targets in one run (source, patches, tools set up once)
+    # a build job per runner: its script builds all of that runner's targets in one run (source, patches, tools set up once).
+    # On PER_TARGET, a job per target: GitHub stops a job at 6 hours, and each one gets a machine and a disk of its own
     runners = {}
     for t in matrix:
-        runners.setdefault(t['runner'], []).append(t['target'])
-    out('runners', json.dumps([dict(runner=r, targets=' '.join(ts)) for r, ts in runners.items()]))
+        name = f"{t['runner']}: {t['target']}" if t['runner'] in PER_TARGET else t['runner']
+        runners.setdefault((name, t['runner']), []).append(t['target'])
+    out('runners', json.dumps([dict(name=n, runner=r, targets=' '.join(ts)) for (n, r), ts in runners.items()]))
     out('build', 'true' if matrix else 'false')
 
 def torch_vulkan()->str:

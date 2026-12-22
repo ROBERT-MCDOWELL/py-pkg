@@ -2,7 +2,7 @@
 # The weekly build workflows' report, on a run that builds (an update), POSTed to build_reporter.lol, which mails it:
 #   report.py start    $PROJECT $VERSION: the $MATRIX targets about to build, each on its runner
 #   report.py end      each job of this run: its result, its time, the link to a failed one. Also a check that failed.
-#                      The servers (a build job per runner): also each target, uploaded or not ($BUILT)
+#                      The servers (a build job per runner, or per target): also each target, uploaded or not ($BUILT)
 # Secrets REPORT_URL (build_reporter.lol's https URL) and REPORT_KEY (its BUILD_REPORT_KEY): the JSON body is signed,
 # X-Build-Signature: sha1=<HMAC-SHA1 of the body, hex> (build_reporter.lol runs on PHP 4: no SHA-256 there). Without
 # them nothing is sent; a report that cannot be sent is a warning, never a failed run.
@@ -104,7 +104,7 @@ def end()->None:
         built = sum(j['name'] in names and j['conclusion'] == 'success' for j in found)
         word = 'built'
     else:
-        # the servers: a build job per runner, the targets uploaded in BUILT; a row for each target
+        # the servers: a build job per runner (or per target), the targets uploaded in BUILT; a row for each target
         done = set(uploaded.split())
         built = sum(t['target'] in done for t in matrix)
         word = 'uploaded'

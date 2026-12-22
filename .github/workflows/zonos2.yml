@@ -35,13 +35,13 @@ jobs:
       # runner label of each target (build-zonos2.sh / .cmd --list shows what a machine can build)
       targets: >-
         [
-          {"target": "jetson5-sm72-sm87", "runner": "node1000-gpu"},
-          {"target": "jetson6-sm87", "runner": "node1000-gpu"},
-          {"target": "jetson7-sm87-sm110", "runner": "node1000-gpu"},
-          {"target": "linux-aarch64", "runner": "node1000-gpu"},
-          {"target": "linux-aarch64-v82", "runner": "node1000-gpu"},
-          {"target": "linux-aarch64-cuda13", "runner": "node1000-gpu"},
-          {"target": "linux-aarch64-cuda12", "runner": "node1000-gpu"},
+          {"target": "jetson5-sm72-sm87", "runner": "ubuntu-24.04-arm"},
+          {"target": "jetson6-sm87", "runner": "ubuntu-24.04-arm"},
+          {"target": "jetson7-sm87-sm110", "runner": "ubuntu-24.04-arm"},
+          {"target": "linux-aarch64", "runner": "ubuntu-24.04-arm"},
+          {"target": "linux-aarch64-v82", "runner": "ubuntu-24.04-arm"},
+          {"target": "linux-aarch64-cuda13", "runner": "ubuntu-24.04-arm"},
+          {"target": "linux-aarch64-cuda12", "runner": "ubuntu-24.04-arm"},
           {"target": "linux-x64-cuda12", "runner": "node117"},
           {"target": "linux-x64-cuda13", "runner": "node121"},
           {"target": "linux-x64-cpu-avx2", "runner": "node5"},
