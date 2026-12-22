@@ -43,8 +43,9 @@ workflow (Windows targets build with the `.cmd` scripts). The `windows-arm64-*` 
 and nothing of it is kept for the next run. `audiocpp`, `zonos2` and `zonos3` build in one job per runner: its script
 runs once with all of that runner's outdated targets (`--only "<targets>"`), so the source tree, its patches and the
 tools are set up once; it stops at the first target that fails, and the packages built before it are still uploaded. On
-`ubuntu-24.04-arm` each target has a job of its own. `torch` builds one job per target. The Docker targets call `sudo
-docker` unless the runner runs as root. Sources and build trees stay in `~/py-pkg-build` on each runner (repository
+`ubuntu-24.04-arm` each target has a job of its own. `torch` builds one job per target, but `windows-arm64-cuda` in up to
+6 jobs one after the other: each stops its compile after 5 hours and leaves the build to the next as an artifact of the
+run, kept a day. The Docker targets call `sudo docker` unless the runner runs as root. Sources and build trees stay in `~/py-pkg-build` on each runner (repository
 variable `BUILD_ROOT`), on Windows in `py-pkg-build` at the root of the runner's drive (under a service's profile,
 `C:\Windows\ServiceProfiles\NetworkService`, the deepest build paths pass Windows' 260 characters), the Windows tools
 (CUDA, the build venv) in `<project>-tools` next to them; `BUILD_JOBS` sets `--jobs`. Windows runners: git is the one of

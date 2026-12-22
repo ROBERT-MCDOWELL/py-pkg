@@ -10,6 +10,7 @@
 # Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
 # ~/py-pkg-build, on Windows py-pkg-build at the root of the runner's drive: torch's paths pass Windows' 260 characters
 # under a service's profile). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
+# windows-arm64-cuda takes longer than the 6 hours of a job on GitHub's runners: built in up to 6 jobs (torch-part.yml).
 # A run that builds reports when it starts and, at its end, each job's result, to build_reporter.lol, which mails them
 # (report.py; secrets REPORT_URL, REPORT_KEY).
 name: torch
