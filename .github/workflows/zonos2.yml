@@ -19,10 +19,8 @@ permissions:
   contents: write
   # the report job reads the jobs of the run
   actions: read
-# one run at a time, a newer one waits
-concurrency:
-  group: zonos2
-  cancel-in-progress: false
+# one run at a time: while an older one is not finished, a new one ends at its check, no job queued (latest.py, busy).
+# No concurrency group: it would keep the new run waiting
 jobs:
   zonos2:
     uses: ./.github/workflows/server.yml

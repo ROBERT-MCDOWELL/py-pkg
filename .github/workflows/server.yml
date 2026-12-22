@@ -1,7 +1,8 @@
 # Check, build and publish of one native server package set (audiocpp, zonos2, zonos3), called by audiocpp.yml,
 # zonos2.yml and zonos3.yml:
 #   check    (GitHub-hosted) the version of each target's asset in the project's release (the first line of its
-#            NOTICE, kept with its sha256 in the release notes) against upstream's newest one
+#            NOTICE, kept with its sha256 in the release notes) against upstream's newest one. Nothing is built while
+#            an older run of the workflow is not finished
 #   build    (self-hosted, windows-arm64-* on GitHub's windows-11-arm, Linux aarch64 and Jetson on its
 #            ubuntu-24.04-arm; one job per runner, on ubuntu-24.04-arm one per target) all of its outdated targets
 #            in one run of build-*.sh --only "<targets>" (on Windows build-*.cmd): the source tree, its patches and the
@@ -42,6 +43,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # the unfinished runs of the workflow
+      actions: read
     outputs:
       build: ${{ steps.latest.outputs.build }}
       matrix: ${{ steps.latest.outputs.matrix }}

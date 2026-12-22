@@ -20,7 +20,9 @@ version of a wheel (same package, local tag and platform) stays as long as ebook
 default branch or its latest release, installs it, and while e2a cannot be read. The torch run's summary also says
 whether e2a's vulkan row can move to the newest `+vulkan` torch: its wheels, with the torchaudio e2a pairs with it and
 (macOS) a torchcodec, on every vulkan target, Apple Silicon and Windows included. A target that fails keeps its asset
-and is built again the next Monday. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
+and is built again the next Monday. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`. While a run is not finished, a new
+run of the same workflow, weekly or by hand, builds nothing and ends at its check: cancel the unfinished one first to
+replace it.
 
 Runners: each self-hosted one carries its name as a label; which target builds where is the `targets` list of each
 workflow (Windows targets build with the `.cmd` scripts). The `windows-arm64-*` targets build on GitHub's own

@@ -32,10 +32,8 @@ on:
         default: false
 permissions:
   contents: write
-# one run at a time, a newer one waits
-concurrency:
-  group: torch
-  cancel-in-progress: false
+# one run at a time: while an older one is not finished, a new one ends at its check, no job queued (latest.py, busy).
+# No concurrency group: it would keep the new run waiting
 env:
   # runner label of each target, the platform tag of its wheels, and their local tag (suffix, default vulkan). Windows
   # targets are build-torch-vulkan.cmd's windows-<x64|arm64>-<vulkan|cpu|cuda>, built natively only: an x64 runner for
@@ -57,8 +55,13 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # the unfinished runs of the workflow
+      actions: read
     outputs:
       build: ${{ steps.latest.outputs.build }}
+      busy: ${{ steps.latest.outputs.busy }}
       matrix: ${{ steps.latest.outputs.matrix }}
       torch: ${{ steps.latest.outputs.torch }}
       audio: ${{ steps.latest.outputs.audio }}
@@ -201,10 +204,10 @@ jobs:
             const files = process.env.WHEELS.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
             await require('./.github/scripts/release.js')({github, context, core}, files, {release: n => n.split('-')[0], skip: process.env.FORCE !== 'true'})
   prune:
-    # every run, built or not, once every build job is done: the older versions of each target's wheels that e2a no
+    # every run, built or not, but one ended by an older unfinished run, once every build job is done: the older versions of each target's wheels that e2a no
     # longer installs, then the e2a bump
     needs: [check, build]
-    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.busy != 'true' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

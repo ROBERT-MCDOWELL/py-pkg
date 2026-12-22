@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # The weekly build workflows: what each target needs, judged on the release assets themselves.
 #   latest.py check audiocpp|zonos2|zonos3|torch    the $TARGETS whose asset is not upstream's newest version
+#                                                    (none while an older run of the workflow is not finished)
 #   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
 #   latest.py published PROJECT                      after the build jobs uploaded (server.yml): the $MATRIX targets
 #                                                    uploaded since $SINCE (check's output), the notes from NOTICEs
@@ -128,6 +129,23 @@ class RangeFile(io.RawIOBase):
         data = self.read(len(b))
         b[:len(data)] = data
         return len(data)
+
+def busy()->bool:
+    # an older run of this workflow not finished yet (building, queued or waiting for a runner): this one builds nothing
+    # and ends. Older by start, then id: of two runs started together, only one goes on. Outside Actions: never
+    run_id = os.environ.get('GITHUB_RUN_ID')
+    if not run_id:
+        return False
+    me = api(f"repos/{REPO}/actions/runs/{run_id}")
+    runs = api(f"repos/{REPO}/actions/workflows/{me['workflow_id']}/runs?per_page=100")['workflow_runs']
+    older = [r for r in runs if r['id'] != me['id'] and r['status'] != 'completed' and (r['run_started_at'], r['id']) < (me['run_started_at'], me['id'])]
+    if not older:
+        return False
+    print(f"::notice::nothing built: run {older[-1]['id']} of {me['name']} is not finished")
+    summary(f"### {me['name']}: nothing built, an older run is not finished\n" + ''.join(f"- [{r['id']}]({r['html_url']}): {r['status']}\n" for r in older))
+    out('build', 'false')
+    out('busy', 'true')
+    return True
 
 def is_notice(name:str)->bool:
     # <package>/NOTICE (or NOTICE at the top), with / or \ (zips made on Windows)
@@ -489,9 +507,9 @@ def ready()->None:
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
     if cmd == 'check' and len(sys.argv) == 3 and sys.argv[2] == 'torch':
-        check_torch()
+        busy() or check_torch()
     elif cmd == 'check' and len(sys.argv) == 3 and sys.argv[2] in PROJECTS:
-        check_server(sys.argv[2])
+        busy() or check_server(sys.argv[2])
     elif cmd == 'record' and len(sys.argv) > 4 and sys.argv[2] in PROJECTS:
         record(sys.argv[2], sys.argv[3], sys.argv[4:])
     elif cmd == 'published' and len(sys.argv) == 3 and sys.argv[2] in PROJECTS:
