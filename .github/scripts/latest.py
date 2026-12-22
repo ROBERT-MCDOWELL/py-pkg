@@ -332,6 +332,10 @@ def check_torch()->None:
     out('audio', vers['torchaudio'])
     out('codec', vers['torchcodec'])
     out('matrix', json.dumps(matrix))
+    # the target built in parts (torch-part.yml) apart from the build jobs, with all its jobs need
+    parts = next((t for t in matrix if t.get('parts')), None)
+    out('jobs', json.dumps([t for t in matrix if t is not parts]))
+    out('parts', json.dumps(parts | dict(torch=vers['torch'], audio=vers['torchaudio'], codec=vers['torchcodec'], pys=' '.join(pys))) if parts else '')
     out('build', 'true' if matrix else 'false')
 
 def sha256(path:str)->str:
