@@ -1,0 +1,38 @@
+name: test-torch-parts
+on:
+  push:
+    branches: [claude/vigilant-mendel-clowbn]
+    paths: [.github/workflows/test-torch-parts.yml]
+permissions:
+  contents: read
+jobs:
+  cuda-1:
+    name: part 1
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: '{"target": "windows-arm64-cuda", "runner": "windows-11-arm", "plat": "win_arm64", "suffix": "cu134", "have": "", "torch": "2.15.0", "audio": "2.11.1", "codec": "1.0.0", "pys": "3.12"}'
+      part: 1
+      minutes: 40
+  cuda-2:
+    name: part 2
+    needs: cuda-1
+    if: needs.cuda-1.outputs.state == 'more'
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: '{"target": "windows-arm64-cuda", "runner": "windows-11-arm", "plat": "win_arm64", "suffix": "cu134", "have": "", "torch": "2.15.0", "audio": "2.11.1", "codec": "1.0.0", "pys": "3.12"}'
+      part: 2
+      minutes: 35
+  # the end of a chain: torch and torchaudio already published, torchcodec built and already published too: nothing uploaded
+  cpu-1:
+    name: done
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: '{"target": "windows-arm64-cpu", "runner": "windows-11-arm", "plat": "win_arm64", "suffix": "cpu", "have": "torch-2.14.1+cpu-cp312-cp312-win_arm64.whl torchaudio-2.11.0+cpu-cp312-cp312-win_arm64.whl", "torch": "2.14.1", "audio": "2.11.0", "codec": "0.17.0", "pys": "3.12"}'
+      part: 1
+      minutes: 40
+  after:
+    needs: [cuda-2, cpu-1]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'echo "states: cuda-2=${{ needs.cuda-2.outputs.state }} cpu-1=${{ needs.cpu-1.outputs.state }} done=${{ contains(needs.*.outputs.state, ''done'') }}"'
