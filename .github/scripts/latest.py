@@ -6,13 +6,15 @@
 #   latest.py published PROJECT                      after the build jobs uploaded (server.yml): the $MATRIX targets
 #                                                    uploaded since $SINCE (check's output), the notes from NOTICEs
 #   latest.py prune                                  torch: each $TARGETS wheel's older versions deleted, unless e2a uses them
-#   latest.py ready                                  torch: can e2a's vulkan row move to the newest +vulkan torch published
+#   latest.py e2a audiocpp|zonos2|zonos3|torch      e2a's versions of what is published here, moved to it and pushed to
+#                                                    $E2A_REPO ($E2A_TOKEN; without it only told)
 # A server package's version is the first line of its NOTICE (audio.cpp v0.9.8, zonos2.cpp v0.5.2, ZONOS3-Mini
 # <commit>), read once per sha256 and kept in its release's notes as a table; a wheel's version is in its name.
 # env: GH_TOKEN (gh), REPO (default $GITHUB_REPOSITORY), TARGETS (JSON list of {target, runner[, plat, suffix]}),
 #      VERSION (servers: a tag, zonos3 a full commit, instead of upstream's newest), TORCH / AUDIO / CODEC (torch),
-#      PYS (torch, default 3.12), FORCE=true (every target)
+#      PYS (torch, default 3.12), FORCE=true (every target), E2A_TOKEN / E2A_REPO / E2A_BRANCH (e2a)
 import ast
+import base64
 import hashlib
 import http.client
 import io
@@ -42,6 +44,13 @@ ZONOS3_PATHS = ['servers/ggml', 'third_party/zyphra-textnorm', 'model/src/zonos3
 TORCH_PKGS = ['torch', 'torchaudio', 'torchcodec']
 # ebook2audiobook installs its torch / torchaudio / torchcodec of some local tags (+vulkan, +jetson7 ...) from these releases
 E2A = 'DrewThomasson/ebook2audiobook'
+# where e2a's versions are written, never E2A itself: the fork its pull requests come from, on its default branch ('')
+E2A_REPO = os.environ.get('E2A_REPO') or 'ROBERT-MCDOWELL/ebook2audiobook'
+E2A_BRANCH = os.environ.get('E2A_BRANCH', '')
+E2A_CONF = 'lib/conf.py'
+E2A_MODELS = 'lib/conf_models.py'
+# the torch_matrix rows whose torch and torchaudio e2a installs from these releases; every other row has an index of its own
+E2A_ROW = re.compile(r'vulkan|jetson\d+')
 # a wheel named in e2a's files: torchaudio-2.3.1+jetson5, torch-2.14.1%2Bvulkan-...
 E2A_WHEEL = re.compile(r'\b(?P<pkg>torch|torchaudio|torchcodec)-(?P<ver>\d[\w.]*?)(?:\+|%2B)(?P<tag>[a-z][a-z0-9.]*[a-z0-9])')
 HEADER = "Version of each asset, kept up to date by the weekly build workflows (.github/workflows):\n\n| Asset | Version | sha256 |\n|---|---|---|\n"
@@ -417,9 +426,9 @@ def e2a_tree(root:str)->set:
             used.add(('torchcodec', row['codec'], tag))
     return used
 
-def e2a_clone(ref:str, d:str)->str:
+def e2a_clone(ref:str, d:str, repo:str=E2A)->str:
     # e2a at ref ('': its default branch) into d; the error, '' when cloned
-    r = subprocess.run(['git', 'clone', '-q', '--depth', '1', *(['--branch', ref] if ref else []), f"https://github.com/{E2A}", d], capture_output=True, text=True)
+    r = subprocess.run(['git', 'clone', '-q', '--depth', '1', *(['--branch', ref] if ref else []), f"https://github.com/{repo}", d], capture_output=True, text=True)
     return ' '.join(r.stderr.split()) or 'git clone failed' if r.returncode else ''
 
 def e2a_used()->Optional[set]:
@@ -448,13 +457,15 @@ def prune()->None:
     if used is None:
         return
     lanes = {(t.get('suffix', 'vulkan'), t['plat']) for t in json.loads(os.environ['TARGETS'])}
+    # a +vulkan torch past it was built without the backend (2.16.0): not the newest one, or the good ones would go
+    last = torch_vulkan()
     for p in TORCH_PKGS:
         wheels = [(a['name'], m) for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['pkg'] == p]
         for suffix, plat in sorted(lanes):
             lane = [(n, m) for n, m in wheels if m['suffix'] == suffix and m['plat'] == plat]
-            newest = max((m['ver'] for _, m in lane), key=vkey, default=None)
+            newest = max((m['ver'] for _, m in lane if (p, suffix) != ('torch', 'vulkan') or vkey(m['ver']) <= vkey(last)), key=vkey, default=None)
             for name, m in lane:
-                if vkey(m['ver']) >= vkey(newest):
+                if not newest or vkey(m['ver']) >= vkey(newest):
                     continue
                 if (p, m['ver'], suffix) in used:
                     print(f"- {p}: {name} kept, e2a installs {m['ver']}+{suffix}")
@@ -462,47 +473,170 @@ def prune()->None:
                 print(f"- {p}: {name} deleted, {newest}+{suffix} published and e2a does not use {m['ver']}")
                 gh('release', 'delete-asset', p, name, '--repo', REPO, '--yes')
 
-def ready()->None:
-    # whether e2a's vulkan torch_matrix row (default branch) can move to the newest +vulkan torch published here: every
-    # $TARGETS vulkan platform has its wheel for $PYS, and the torchaudio e2a pairs with it (e2a_audio); macOS, where e2a
-    # takes torchcodec from here too, one torchcodec, the row's or a newer one, on every macOS platform. Reported only
-    with tempfile.TemporaryDirectory() as d:
-        err = e2a_clone('', d)
-        matrix, audio_max, _ = ({}, set(), set()) if err else e2a_parse(d)
-    row = matrix.get('vulkan') or {}
-    if not row.get('last'):
-        print(f"::warning::{E2A}: {err or 'no vulkan row in torch_matrix'}, bump not checked")
-        return
-    pys = ['cp' + py.replace('.', '') for py in os.environ.get('PYS', '3.12').split()]
-    plats = sorted({t['plat'] for t in json.loads(os.environ['TARGETS']) if t.get('suffix', 'vulkan') == 'vulkan'})
-    wheels = [m for p in TORCH_PKGS for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['suffix'] == 'vulkan']
-    def has(pkg:str, ver:str, plat:str)->bool:
-        # a wheel for every Python of $PYS: cpXY-cpXY, or py3-none for all of them
-        return all(any(m['pkg'] == pkg and m['ver'] == ver and m['plat'] == plat and m['tags'] in (f"{py}-{py}", 'py3-none') for m in wheels) for py in pys)
-    newest = max((m['ver'] for m in wheels if m['pkg'] == 'torch'), key=vkey, default=None)
-    summary(f"### e2a vulkan bump\n\ne2a's vulkan row: torch {row['last']}, torchcodec {row.get('codec') or '-'}; torchaudio_max {', '.join(sorted(audio_max)) or '-'}")
-    if not newest or vkey(newest) <= vkey(row['last']):
-        summary(f"\nUp to date: {newest or 'no'} +vulkan torch here is the newest.")
-        return
-    audios = sorted(e2a_audio(newest, audio_max), key=vkey)
-    macs = [p for p in plats if p.startswith('macosx')]
-    codecs = sorted({m['ver'] for m in wheels if m['pkg'] == 'torchcodec' and vkey(m['ver']) >= vkey(row.get('codec') or '0')}, key=vkey, reverse=True)
-    codec = next((c for c in codecs if all(has('torchcodec', c, p) for p in macs)), None) if macs else row.get('codec')
-    summary(f"\nTo torch {newest}, torchaudio {', '.join(audios)}, torchcodec {codec or 'none on every macOS platform'}:\n\n| Platform | torch {newest} | torchaudio {', '.join(audios)} | torchcodec |\n|---|---|---|---|")
-    missing = []
-    for plat in plats:
-        t = has('torch', newest, plat)
-        a = all(has('torchaudio', v, plat) for v in audios)
-        c = ', '.join(v for v in codecs if has('torchcodec', v, plat)) or 'none' if plat in macs else 'PyPI'
-        missing += [f"torch {newest} {plat}"] * (not t) + [f"torchaudio {plat}"] * (not a)
-        summary(f"| {plat} | {'yes' if t else 'missing'} | {'yes' if a else 'missing'} | {c} |")
-    if macs and not codec:
-        missing.append('one torchcodec on every macOS platform')
-    if missing:
-        summary(f"\nNot ready, missing: {'; '.join(missing)}.")
+def e2a_set(text:str, rx:str, value:str, what:str)->str:
+    # the one value between rx's two groups, the rest of the file as it is
+    text, n = re.subn(rx, lambda m: m[1] + value + m[2], text, flags=re.M)
+    if n != 1:
+        sys.exit(f"{E2A_REPO}: {what} found {n} times, e2a not written")
+    return text
+
+def e2a_get(text:str, rx:str, what:str)->str:
+    m = re.search(rx, text, flags=re.M)
+    if not m:
+        sys.exit(f"{E2A_REPO}: {what} not found, e2a not written")
+    return text[m.end(1):m.start(2)]
+
+def e2a_packages(project:str, models:str)->tuple:
+    # the version of the packages e2a downloads from this project's release, when every one of them holds the same: a
+    # target that failed is behind the others, and e2a has one version for all. Else '' and why
+    rel = release(project) or {}
+    rows = table(rel.get('body'))
+    have = {a['name']: rows[a['name']][0] for a in rel.get('assets', []) if a['name'] in rows and rows[a['name']][1] == digest(a)}
+    names = sorted(set(re.findall(rf"/releases/download/{project}/({project}-server-[\w.-]+)", models)))
+    vers = {}
+    for n in names:
+        vers.setdefault(have.get(n, '?'), []).append(n)
+    if len(vers) == 1 and '?' not in vers:
+        return next(iter(vers)), ''
+    return '', '; '.join(f"{v}: {len(ns)} package(s){' ' + ', '.join(ns) if len(ns) < 4 else ''}" for v, ns in sorted(vers.items())) or 'e2a names no package of it'
+
+def e2a_official(models:str)->tuple:
+    # audio.cpp's newest plain release (vX.Y.Z: its side releases, v0.9.8-mr3-acemusic, carry no such names) and the
+    # packages e2a takes from it that this release does not have
+    rels = [r for r in api(f"repos/{PROJECTS['audiocpp']['upstream']}/releases?per_page=30") if not r['draft'] and not r['prerelease'] and re.fullmatch(r'v\d+(\.\d+)+', r['tag_name'])]
+    rel = max(rels, key=lambda r: vkey(r['tag_name']))
+    ver = rel['tag_name'].removeprefix('v')
+    assets = {a['name'] for a in rel['assets']}
+    return ver, sorted(n for x in set(re.findall(r'\{audiocpp_release\}([\w.-]+)', models)) if (n := f"audio-v{ver}{x}") not in assets)
+
+def e2a_weights(root:str, models:str)->list[str]:
+    # the GGUFs e2a's zonos3 engine loads that are not the same at the revision it pins and at the newest one:
+    # zonos3-server refuses those of another schema, which only a run can tell
+    repo = PROJECTS['zonos3']['upstream']
+    pinned = e2a_get(models, r'^( {8}"revision": ")[0-9a-f]{40}(",)$', 'zonos3 revision')
+    with open(os.path.join(root, 'lib/classes/tts_engines/presets/zonos3_presets.py'), encoding='utf-8') as f:
+        files = set(re.findall(r'"(gguf/[\w./-]+\.gguf)"', models + f.read()))
+    def tree(rev:str)->dict:
+        with urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}/tree/{rev}/gguf", timeout=60) as r:
+            return {f['path']: (f.get('lfs') or f)['oid'] for f in json.load(r)}
+    old, new = tree(pinned), tree('main')
+    return sorted(f for f in files if f not in old or old[f] != new.get(f))
+
+def e2a_servers(project:str, root:str)->tuple:
+    # conf_models.py with the versions of the packages published here: (its text, [(value, old, new)], [left as it is, why])
+    with open(os.path.join(root, E2A_MODELS), encoding='utf-8', newline='') as f:
+        text = f.read()
+    models = text
+    done = []
+    left = []
+    def move(what:str, rx:str, new:str, up:bool=False)->None:
+        nonlocal text
+        old = e2a_get(text, rx, what)
+        if old != new and (not up or vkey(new) > vkey(old)):
+            text = e2a_set(text, rx, new, what)
+            done.append((what, old, new))
+    ver, why = e2a_packages(project, models)
+    if not ver:
+        left.append(f"{project}: the packages published are not of one version ({why})")
+    elif project == 'audiocpp':
+        move('audiocpp_own_version', r"^(audiocpp_own_version = ')[^'\n]+(')$", ver.removeprefix('v'))
+    elif project == 'zonos2':
+        move('zonos2 version', r"""^( {4}TTS_ENGINES\['ZONOS2'\]: \{\r?\n {8}"version": ")[^"\n]+(",)$""", ver.removeprefix('v'))
+    elif changed := e2a_weights(root, models):
+        left.append(f"zonos3 commit {ver}: Zyphra changed {', '.join(changed)} since the revision e2a pins, move both by hand")
+        print(f"::warning::e2a zonos3: {', '.join(changed)} changed since the revision it pins, commit and revision to move by hand")
     else:
-        summary(f"\nReady: in lib/conf.py torch_matrix['vulkan'] \"last\": \"{newest}\", \"codec\": \"{codec}\".")
-        print(f"::notice::e2a vulkan bump ready: torch {newest}, torchcodec {codec}")
+        move('zonos3 commit', r'^( {8}"commit": ")[0-9a-f]{40}(",)$', ver)
+    if project == 'audiocpp':
+        ver, missing = e2a_official(models)
+        if missing:
+            left.append(f"audiocpp_version: audio.cpp {ver} has no {', '.join(missing)}")
+        else:
+            move('audiocpp_version', r"^(audiocpp_version = ')[^'\n]+(')$", ver, up=True)
+    return text, done, left
+
+def e2a_torch(root:str)->tuple:
+    # conf.py with each E2A_ROW at the newest torch published here for it: a wheel on every platform and Python its
+    # torch of now has one for, and on every $TARGETS platform of its tag for $PYS; the torchaudio e2a pairs with it
+    # (e2a_audio) next to each; where e2a takes torchcodec from here too (macOS, Jetson), one torchcodec on all of
+    # them, the row's or a newer one. Same return as e2a_servers
+    with open(os.path.join(root, E2A_CONF), encoding='utf-8', newline='') as f:
+        text = f.read()
+    matrix, audio_max, _ = e2a_parse(root)
+    pys = ['cp' + py.replace('.', '') for py in os.environ.get('PYS', '3.12').split()]
+    targets = json.loads(os.environ['TARGETS'])
+    wheels = [m for p in TORCH_PKGS for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['pkg'] == p]
+    done = []
+    left = []
+    for tag, row in matrix.items():
+        if not E2A_ROW.fullmatch(tag) or not row.get('last'):
+            continue
+        lane = [m for m in wheels if m['suffix'] == tag]
+        need = {(m['plat'], m['tags']) for m in lane if m['pkg'] == 'torch' and m['ver'] == row['last']}
+        need |= {(t['plat'], f"{py}-{py}") for t in targets if t.get('suffix', 'vulkan') == tag for py in pys}
+        def lacks(pkg:str, ver:str, where:set)->list[str]:
+            # a wheel for that Python, or py3-none for all of them
+            return [f"{pkg} {ver} {plat} {tags.split('-')[0]}" for plat, tags in sorted(where) if not any(m['pkg'] == pkg and m['ver'] == ver and m['plat'] == plat and m['tags'] in (tags, 'py3-none') for m in lane)]
+        news = {m['ver'] for m in lane if m['pkg'] == 'torch' and vkey(m['ver']) > vkey(row['last'])}
+        if news and tag == 'vulkan':
+            # past it, a +vulkan torch was built without the backend (2.16.0)
+            last = torch_vulkan()
+            news = {v for v in news if vkey(v) <= vkey(last)}
+        own = {(plat, tags) for plat, tags in need if tag != 'vulkan' or plat.startswith('macosx')} if row.get('codec') else set()
+        codecs = sorted({m['ver'] for m in lane if m['pkg'] == 'torchcodec' and vkey(m['ver']) >= vkey(row.get('codec') or '0')}, key=vkey, reverse=True)
+        codec = next((c for c in codecs if not lacks('torchcodec', c, own)), None) if own else row.get('codec', '')
+        for ver in sorted(news, key=vkey, reverse=True):
+            missing = lacks('torch', ver, need) + [x for a in sorted(e2a_audio(ver, audio_max), key=vkey) for x in lacks('torchaudio', a, need)]
+            if codec is None:
+                missing.append('one torchcodec on every platform that takes it from here')
+            if missing:
+                left.append(f"{tag} torch {ver}: missing {', '.join(missing)}")
+                continue
+            rx = rf'^( {{4}}"{tag}":[^\n]*?"%s": ")[^"\n]*("[^\n]*)$'
+            text = e2a_set(text, rx % 'last', ver, f"torch_matrix {tag} last")
+            done.append((f"torch_matrix {tag} last", row['last'], ver))
+            if codec != row.get('codec', ''):
+                text = e2a_set(text, rx % 'codec', codec, f"torch_matrix {tag} codec")
+                done.append((f"torch_matrix {tag} codec", row['codec'], codec))
+            break
+    return text, done, left
+
+def e2a_push(root:str, path:str, text:str, message:str)->str:
+    # one commit on the branch cloned at root; the error, '' when pushed
+    ast.parse(text)
+    with open(os.path.join(root, path), 'w', encoding='utf-8', newline='') as f:
+        f.write(text)
+    # the token in git's environment, out of the command line, the clone's config and every message
+    auth = base64.b64encode(f"x-access-token:{os.environ['E2A_TOKEN']}".encode()).decode()
+    env = os.environ | dict(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.https://github.com/.extraheader', GIT_CONFIG_VALUE_0=f"AUTHORIZATION: basic {auth}")
+    who = ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com']
+    for args in ([*who, 'commit', '-q', '-m', message, '--', path], ['push', '-q', 'origin', 'HEAD']):
+        r = subprocess.run(['git', '-C', root, *args], capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            return ' '.join((r.stderr or r.stdout).split()) or f"git {args[-1]} failed"
+    return ''
+
+def e2a_bump(project:str)->None:
+    # the four workflows start together and may push together, and so may a person: cloned and judged again on each try
+    err = ''
+    for attempt in range(5):
+        if attempt:
+            time.sleep(20 * attempt)
+        with tempfile.TemporaryDirectory() as d:
+            err = e2a_clone(E2A_BRANCH, d, E2A_REPO)
+            if err:
+                continue
+            text, done, left = e2a_torch(d) if project == 'torch' else e2a_servers(project, d)
+            if done and os.environ.get('E2A_TOKEN'):
+                err = e2a_push(d, E2A_CONF if project == 'torch' else E2A_MODELS, text, f"py-pkg {project}: " + ', '.join(f"{what} {new}" for what, _, new in done))
+                if err:
+                    continue
+        state = ('waiting' if left else 'up to date') if not done else 'written' if os.environ.get('E2A_TOKEN') else 'to write, no E2A_TOKEN secret'
+        summary(f"### e2a ({E2A_REPO}): {state}\n" + ('\n| Value | Was | Now |\n|---|---|---|\n' + ''.join(f"| {what} | {old} | {new} |\n" for what, old, new in done) if done else '') + ''.join(f"\n- left as it is, {x}" for x in left))
+        if done and not os.environ.get('E2A_TOKEN'):
+            print(f"::warning::e2a not written, no E2A_TOKEN secret: {', '.join(f'{what} {new}' for what, _, new in done)}")
+        return
+    sys.exit(f"{E2A_REPO} not written: {err}")
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
@@ -516,7 +650,7 @@ if __name__ == '__main__':
         published(sys.argv[2])
     elif cmd == 'prune' and len(sys.argv) == 2:
         prune()
-    elif cmd == 'ready' and len(sys.argv) == 2:
-        ready()
+    elif cmd == 'e2a' and len(sys.argv) == 3 and sys.argv[2] in (*PROJECTS, 'torch'):
+        e2a_bump(sys.argv[2])
     else:
-        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | published PROJECT | prune | ready")
+        sys.exit(f"usage: {sys.argv[0]} check audiocpp|zonos2|zonos3|torch | record PROJECT VERSION FILE... | published PROJECT | prune | e2a audiocpp|zonos2|zonos3|torch")

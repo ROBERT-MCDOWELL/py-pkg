@@ -11,6 +11,8 @@
 #            without waiting for the other runners
 #   notes    (GitHub-hosted) once every build job is done: each asset's version in the notes, the targets uploaded. A
 #            target that failed, or that its runner did not reach, keeps its asset and is built again on the next run
+#   e2a      (GitHub-hosted) every run, built or not: e2a's version of these packages (lib/conf_models.py) moved to the
+#            one published, once all of them hold the same (latest.py, e2a; secret E2A_TOKEN, without it only told)
 #   report   (GitHub-hosted) on a run that builds: a report when it starts (check) and one with each job's result,
 #            POSTed to build_reporter.lol, which mails them (report.py; secrets REPORT_URL, REPORT_KEY, the callers pass
 #            theirs with secrets: inherit)
@@ -49,6 +51,7 @@ jobs:
       actions: read
     outputs:
       build: ${{ steps.latest.outputs.build }}
+      busy: ${{ steps.latest.outputs.busy }}
       matrix: ${{ steps.latest.outputs.matrix }}
       runners: ${{ steps.latest.outputs.runners }}
       version: ${{ steps.latest.outputs.version }}
@@ -199,6 +202,22 @@ jobs:
           SINCE: ${{ needs.check.outputs.since }}
           MATRIX: ${{ needs.check.outputs.matrix }}
         run: python3 .github/scripts/latest.py published "${{ inputs.project }}"
+  e2a:
+    # every run, built or not (e2a may be behind what an earlier one published), but one ended by an older unfinished run
+    needs: [check, build, notes]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.busy != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: e2a's version of these packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          E2A_TOKEN: ${{ secrets.E2A_TOKEN }}
+          E2A_REPO: ${{ vars.E2A_REPO }}
+          E2A_BRANCH: ${{ vars.E2A_BRANCH }}
+        run: python3 .github/scripts/latest.py e2a "${{ inputs.project }}"
   report:
     # the end of a run that built, or whose check failed: each job's result, to build_reporter.lol
     needs: [check, build, notes]

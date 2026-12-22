@@ -1,5 +1,5 @@
 # Weekly: every target below whose asset in the zonos2 release is older than zonos2.cpp's newest release is built on its
-# runner and uploaded over that asset (server.yml).
+# runner and uploaded over that asset (server.yml). Then e2a: zonos2's version (lib/conf_models.py).
 # Windows targets build natively with build-zonos2.cmd, x64 on an x64 runner, arm64 on GitHub's arm64 one: the release's
 # windows-x64-cpu-* are those native builds, not build-zonos2.sh's zig cross builds.
 name: zonos2

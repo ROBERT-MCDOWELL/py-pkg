@@ -1,6 +1,6 @@
 # Weekly: every target below whose asset in the audiocpp release is older than audio.cpp's newest release is built on
 # its runner and uploaded over that asset (server.yml). Then e2a: audiocpp_own_version (lib/conf_models.py), so installs
-# download the new packages.
+# download the new packages, and audiocpp_version once audio.cpp's own release has every package e2a takes from it.
 name: audiocpp
 on:
   schedule:

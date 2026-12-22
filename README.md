@@ -17,12 +17,25 @@ The version of a server package is the first line of its `NOTICE`; the workflows
 the asset's sha256 in the release notes, so an asset uploaded by hand is read again; one the network keeps from being
 read waits for the next check, one without a readable `NOTICE` is rebuilt. A wheel's version is its name; an older
 version of a wheel (same package, local tag and platform) stays as long as ebook2audiobook's `torch_matrix`, on its
-default branch or its latest release, installs it, and while e2a cannot be read. The torch run's summary also says
-whether e2a's vulkan row can move to the newest `+vulkan` torch: its wheels, with the torchaudio e2a pairs with it and
-(macOS) a torchcodec, on every vulkan target, Apple Silicon and Windows included. A target that fails keeps its asset
-and is built again the next Monday. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`. While a run is not finished, a new
-run of the same workflow, weekly or by hand, builds nothing and ends at its check: cancel the unfinished one first to
-replace it.
+default branch or its latest release, installs it, and while e2a cannot be read. A target that fails keeps its asset
+and is built again the next Monday. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
+While a run is not finished, a new run of the same workflow, weekly or by hand, builds nothing and ends at its check:
+cancel the unfinished one first to replace it.
+
+Then ebook2audiobook: each run, built or not, moves e2a's versions to what is published here, in one commit on the
+default branch of the fork `ROBERT-MCDOWELL/ebook2audiobook` (repository variables `E2A_REPO`, `E2A_BRANCH`); a pull
+request brings it to e2a.
+
+| Workflow | Value | Moves when |
+|---|---|---|
+| `torch` | `torch_matrix` rows `vulkan` and `jetson*`: `last`, `codec` (`lib/conf.py`) | every platform of the row has its torch and torchaudio wheels, macOS and Jetson one torchcodec; never past the last torch with the Vulkan backend |
+| `audiocpp` | `audiocpp_own_version` (`lib/conf_models.py`) | every package holds the same version |
+| `audiocpp` | `audiocpp_version` | audio.cpp's newest plain release has every package e2a takes from it |
+| `zonos2` | `version` | every package holds the same version |
+| `zonos3` | `commit` | the same, and the GGUFs of the pinned `revision` are still Zyphra's newest |
+
+It needs the secret `E2A_TOKEN`, a fine-grained token of that fork with Contents: read and write. Without it, or when a
+value has to wait, the run's summary says what and why.
 
 Runners: each self-hosted one carries its name as a label; which target builds where is the `targets` list of each
 workflow (Windows targets build with the `.cmd` scripts). The `windows-arm64-*` targets build on GitHub's own

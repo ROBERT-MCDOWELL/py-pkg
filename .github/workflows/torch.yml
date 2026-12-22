@@ -4,8 +4,9 @@
 # published is reused instead of rebuilt; new wheels are added next to the others as soon as their target is built,
 # without waiting for the other targets (.github/scripts/release.js). Every run, an older version of a wheel (same
 # package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest release, no
-# longer installs it; while it does, or e2a cannot be read, it stays. Then whether e2a's vulkan row can move to the
-# newest +vulkan torch here (every vulkan target's wheels published): the summary says, e2a is not written.
+# longer installs it; while it does, or e2a cannot be read, it stays. Then e2a: the vulkan and jetson rows of its
+# torch_matrix (lib/conf.py) moved to the newest torch here, once every platform of the row has its wheels (latest.py,
+# e2a; secret E2A_TOKEN, without it only told).
 # Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
 # ~/py-pkg-build, on Windows py-pkg-build at the root of the runner's drive: torch's paths pass Windows' 260 characters
 # under a service's profile). BUILD_JOBS (repository variable) sets --jobs, default: CPU threads capped by RAM.
@@ -204,8 +205,8 @@ jobs:
             const files = process.env.WHEELS.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
             await require('./.github/scripts/release.js')({github, context, core}, files, {release: n => n.split('-')[0], skip: process.env.FORCE !== 'true'})
   prune:
-    # every run, built or not, but one ended by an older unfinished run, once every build job is done: the older versions of each target's wheels that e2a no
-    # longer installs, then the e2a bump
+    # every run, built or not, but one ended by an older unfinished run, once every build job is done: the older versions
+    # of each target's wheels that e2a no longer installs, then e2a's torch_matrix
     needs: [check, build]
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.busy != 'true' }}
     runs-on: ubuntu-latest
@@ -219,9 +220,13 @@ jobs:
           set -o pipefail
           echo "### older wheels" >> "$GITHUB_STEP_SUMMARY"
           python3 .github/scripts/latest.py prune | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: e2a vulkan bump ready
-        # torch, the torchaudio e2a pairs with it and (macOS) a torchcodec, for every vulkan target: into the summary
-        run: python3 .github/scripts/latest.py ready
+      - name: e2a's torch_matrix
+        # torch, the torchaudio e2a pairs with it and (macOS, Jetson) a torchcodec, on every platform of the row
+        env:
+          E2A_TOKEN: ${{ secrets.E2A_TOKEN }}
+          E2A_REPO: ${{ vars.E2A_REPO }}
+          E2A_BRANCH: ${{ vars.E2A_BRANCH }}
+        run: python3 .github/scripts/latest.py e2a torch
   report:
     # the end of a run that built, or whose check failed: each job's result, to build_reporter.lol
     needs: [check, build, prune]

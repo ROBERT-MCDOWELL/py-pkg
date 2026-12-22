@@ -1,7 +1,7 @@
 # Weekly: every target below whose asset in the zonos3 release was built from a ZONOS3-Mini commit older than the newest
 # one that changes zonos3.cpp (servers/ggml and what it embeds) is built on its runner and uploaded over that asset
-# (server.yml). Then e2a: commit and the Zyphra/ZONOS3-Mini weights revision of the same day in
-# default_engine_settings['zonos3'] (zonos3.cpp refuses GGUFs of another schema).
+# (server.yml). Then e2a: zonos3's commit (lib/conf_models.py), as long as the GGUFs of the Zyphra/ZONOS3-Mini revision
+# e2a pins are still the newest ones (zonos3.cpp refuses those of another schema); else both by hand.
 name: zonos3
 on:
   schedule:
