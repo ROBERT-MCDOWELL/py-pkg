@@ -1,6 +1,6 @@
 # Weekly: every target below whose asset in the zonos2 release is older than zonos2.cpp's newest release is built on its
 # runner and uploaded over that asset (server.yml).
-# Windows targets build natively with build-zonos2.cmd, x64 on an x64 runner, arm64 on an arm64 one: the release's
+# Windows targets build natively with build-zonos2.cmd, x64 on an x64 runner, arm64 on GitHub's arm64 one: the release's
 # windows-x64-cpu-* are those native builds, not build-zonos2.sh's zig cross builds.
 name: zonos2
 on:
@@ -55,7 +55,7 @@ jobs:
           {"target": "windows-x64-vulkan", "runner": "win-x64"},
           {"target": "windows-x64-cuda12", "runner": "win-x64"},
           {"target": "windows-x64-cuda13", "runner": "win-x64"},
-          {"target": "windows-arm64-cpu", "runner": "win-arm64"},
-          {"target": "windows-arm64-cpu-v82", "runner": "win-arm64"},
-          {"target": "windows-arm64-vulkan", "runner": "win-arm64"}
+          {"target": "windows-arm64-cpu", "runner": "windows-11-arm"},
+          {"target": "windows-arm64-cpu-v82", "runner": "windows-11-arm"},
+          {"target": "windows-arm64-vulkan", "runner": "windows-11-arm"}
         ]

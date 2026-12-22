@@ -3,8 +3,8 @@ python wheels and binary prebuilts not officially available.
 ## Weekly builds
 
 `.github/workflows/` checks every Monday at 12:00 UTC the version of each asset against upstream's newest one, builds
-the outdated targets on the self-hosted runners and uploads them here, each build job as soon as it has built its
-packages or wheels, without waiting for the other runners:
+the outdated targets on the self-hosted runners (Windows arm64 on GitHub's) and uploads them here, each build job as
+soon as it has built its packages or wheels, without waiting for the other runners:
 
 | Workflow | Upstream | Release |
 |---|---|---|
@@ -22,11 +22,12 @@ whether e2a's vulkan row can move to the newest `+vulkan` torch: its wheels, wit
 (macOS) a torchcodec, on every vulkan target, Apple Silicon and Windows included. A target that fails keeps its asset
 and is built again the next Monday. Each workflow also runs by hand (Actions, Run workflow) with a version or `force`.
 
-Runners: each one carries its name as a label; which target builds where is the `targets` list of each workflow (Windows
-targets build with the `.cmd` scripts). `audiocpp`, `zonos2` and `zonos3` build in one job per runner: its script runs
-once with all of that runner's outdated targets (`--only "<targets>"`), so the source tree, its patches and the tools
-are set up once; it stops at the first target that fails, and the packages built before it are still uploaded. `torch`
-builds one job per target. The Docker targets call `sudo docker` unless the runner runs as root. Sources and build trees
+Runners: each self-hosted one carries its name as a label; which target builds where is the `targets` list of each
+workflow (Windows targets build with the `.cmd` scripts). The `windows-arm64-*` targets build on GitHub's own
+`windows-11-arm` runner: a job there is stopped at 6 hours, and nothing of it is kept for the next run. `audiocpp`,
+`zonos2` and `zonos3` build in one job per runner: its script runs once with all of that runner's outdated targets
+(`--only "<targets>"`), so the source tree, its patches and the tools are set up once; it stops at the first target that
+fails, and the packages built before it are still uploaded. `torch` builds one job per target. The Docker targets call `sudo docker` unless the runner runs as root. Sources and build trees
 stay in `~/py-pkg-build` on each runner (repository variable `BUILD_ROOT`), on Windows in `py-pkg-build` at the root of
 the runner's drive (under a service's profile, `C:\Windows\ServiceProfiles\NetworkService`, the deepest build paths pass
 Windows' 260 characters), the Windows tools (CUDA, the build venv) in `<project>-tools` next to them; `BUILD_JOBS` sets
