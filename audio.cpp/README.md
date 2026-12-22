@@ -34,11 +34,17 @@ no OpenSSL), the CUDA runtime, cuBLAS and cuFFT in `lib/` for the CUDA ones (dri
 `LICENSE`, `LICENSE-ggml`, `NOTICE`, and `LICENSE-gigaedge` when `gigaedge_tts` is compiled in (the default). By default
 only the model families e2a uses are compiled in (`--models e2a`, half the build); `--models full` builds every family.
 
-The e2a model set is `E2A_MODELS` in both scripts (37 families, audio.cpp links their dependencies `miocodec`,
+The e2a model set is `E2A_MODELS` in both scripts (41 families, audio.cpp links their dependencies `miocodec`,
 `omnivoice` and `qwen3_forced_aligner` itself). v0.9.8 adds
 [GigaEdge TTS](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/gigaedge_tts.md) (`gigaedge_tts`),
 [Libra-TTS](https://github.com/0xShug0/audio.cpp/blob/main/docs/community_models/libra_tts.md) (`libra_tts`) and
 [Reverb-TTS](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/reverb.md) (`reverb`, with `omnivoice`).
+v0.9.9 adds [Chotu-TTS](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/chotu_tts.md) (`chotu_tts`),
+[Irodori-TTS v5](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/irodori_tts_v5.md) (`irodori_tts_v5`),
+[LongCat-AudioDiT2](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/longcat_audiodit2.md)
+(`longcat_audiodit2`) and, for the interludes,
+[Magenta RealTime 3](https://github.com/0xShug0/audio.cpp/blob/main/docs/models/magenta_realtime_3.md)
+(`magenta_realtime_3`).
 
 ## Build and publish
 
@@ -60,7 +66,7 @@ build-audiocpp.cmd --only windows-arm64-cpu-v82
 
 Then upload `audio.cpp\audiocpp-server-windows-arm64-*.zip` the same way.
 
-Both scripts build audio.cpp v0.9.8 by default; `--tag` must match e2a's `audiocpp_version` (lib/conf_models.py). An
+Both scripts build audio.cpp v0.9.9 by default; `--tag` must match e2a's `audiocpp_version` (lib/conf_models.py). An
 existing source tree is moved to `--tag` (local changes dropped): a tree from an earlier release is not rebuilt as is.
 Once a package is uploaded, remove `"enabled": False` from its entry in e2a's `audiocpp_packages`; e2a downloads it
 once per URL.

@@ -7,7 +7,7 @@ rem C++ environment itself (vswhere + vcvarsall). Linux and macOS: build-audiocp
 rem options, --list for this machine.
 setlocal EnableExtensions DisableDelayedExpansion
 rem the audio.cpp release, = e2a's audiocpp_version (lib/conf_models.py), the same default as build-audiocpp.sh
-if not defined TAG set "TAG=v0.9.8"
+if not defined TAG set "TAG=v0.9.9"
 if not defined SRC set "SRC=%CD%\audio.cpp"
 if not defined TOOLS set "TOOLS=%CD%\audiocpp-tools"
 if not defined JOBS set "JOBS=%NUMBER_OF_PROCESSORS%"
@@ -59,11 +59,11 @@ set "VKPLAT=warm"
 set "VER=%TAG%"
 if /i "%TAG:~0,1%"=="v" set "VER=%TAG:~1%"
 rem the model families compiled in, as in build-audiocpp.sh: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr),
-rem its voice conversion (seed_vc, soulx_singer) and voice isolator (voice_isolator); their dependencies (miocodec,
-rem omnivoice for reverb, qwen3_forced_aligner) are linked by audio.cpp itself. moss holds moss_tts_local and
-rem moss_tts_nano. kitten_tts is e2a's kitten_tts2 engine (KittenTTS 2 Mini); audio.cpp's kitten_tts2 family (the 1.7B
-rem KittenTTS 2) e2a runs in its own venv, not here
-set "E2A_MODELS=breeze_tts,chatterbox,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,gigaedge_tts,higgs_audio_tts,index_tts2,irodori_tts,kale_tts,kitten_tts,kokoro_tts,kugelaudio,libra_tts,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,reverb,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr"
+rem its voice conversion (seed_vc, soulx_singer), voice isolator (voice_isolator) and the music of its interludes
+rem (magenta_realtime_3); their dependencies (miocodec, omnivoice for reverb, qwen3_forced_aligner) are linked by
+rem audio.cpp itself. moss holds moss_tts_local and moss_tts_nano. kitten_tts is e2a's kitten_tts2 engine (KittenTTS 2
+rem Mini); audio.cpp's kitten_tts2 family (the 1.7B KittenTTS 2) e2a runs in its own venv, not here
+set "E2A_MODELS=breeze_tts,chatterbox,chotu_tts,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,gigaedge_tts,higgs_audio_tts,index_tts2,irodori_tts,irodori_tts_v5,kale_tts,kitten_tts,kokoro_tts,kugelaudio,libra_tts,longcat_audiodit2,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,reverb,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr,magenta_realtime_3"
 set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=custom "-DAUDIOCPP_MODELS=%MODELS: =%""
 if /i "%MODELS%"=="e2a" set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=custom "-DAUDIOCPP_MODELS=%E2A_MODELS%""
 if /i "%MODELS%"=="full" set "MODEL_FLAGS=-DAUDIOCPP_MODEL_SET=full"
@@ -98,14 +98,14 @@ echo.
 echo Options                     [environment variable]   default
 echo   -l, --list                what this machine can build now, nothing built
 echo   --only "T1 T2"            build these targets only     [ONLY]      every target
-echo   --tag vX.Y.Z              audio.cpp release to build, = e2a's audiocpp_version  [TAG]   v0.9.8
+echo   --tag vX.Y.Z              audio.cpp release to build, = e2a's audiocpp_version  [TAG]   v0.9.9
 echo   --src DIR                 audio.cpp tree, cloned if missing, else moved to --tag (local changes dropped)
 echo                                                          [SRC]       .\audio.cpp
 echo   --tools DIR               build venv                   [TOOLS]     .\audiocpp-tools
 echo   --jobs N                  parallel compile jobs        [JOBS]      all cores
 echo   --models e2a^|full^|"m1,m2"  model families compiled in [MODELS]    e2a: the families e2a's engines, ASR,
-echo                             voice conversion and voice isolator use, about half the build; full = every
-echo                             family; a list goes in quotes
+echo                             voice conversion, voice isolator and interludes use, about half the build;
+echo                             full = every family; a list goes in quotes
 echo   --clean                   delete build-^<target^> after packing  [CLEAN=1]
 echo   --no-install              install nothing: no clang-cl, no Vulkan SDK  [INSTALL=0]
 echo   --install-buildtools      no Visual Studio yet: install the 2022 Build Tools with C++ and clang-cl via winget
