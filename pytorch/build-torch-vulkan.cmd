@@ -216,7 +216,8 @@ echo %PKGS% | findstr /i /r /c:"\<%~1\>" >nul
 exit /b %ERRORLEVEL%
 :local_ffmpeg
 where pkg-config >nul 2>&1 || exit /b 1
-pkg-config --exists libavutil libavcodec libavformat libavfilter libswscale libswresample || exit /b 1
+rem call: Strawberry Perl's pkg-config (GitHub's runners) is a .bat, which without it never comes back here
+call pkg-config --exists libavutil libavcodec libavformat libavfilter libswscale libswresample || exit /b 1
 exit /b 0
 :codec_mode
 if /i not "%CODEC_FFMPEG%"=="auto" (set "CMODE=%CODEC_FFMPEG%" & exit /b 0)
@@ -607,7 +608,12 @@ call :ff_ok "%FFDIR%\bin\" && exit /b 0
 :fb_fetch
 set "FFARCH=win64"
 if "%HOSTA%"=="arm64" set "FFARCH=winarm64"
+rem BtbN replaces the files of "latest" once a day, for minutes none of them is there: again every minute, 10 times in all
+set "FBTRY=0"
+:fb_try
 for %%b in (%FFBTBN%) do call :ff_try btbn %%b && exit /b 0
+set /a "FBTRY+=1"
+if %FBTRY% LSS 10 (echo [vk-build] no BtbN FFmpeg that torchcodec %CODEC% accepts, attempt %FBTRY% of 10 - again in a minute & ping -n 61 127.0.0.1 >nul & goto :fb_try)
 echo [vk-build] ERROR: could not fetch a BtbN LGPL shared FFmpeg that torchcodec %CODEC% accepts
 exit /b 1
 :ff_try

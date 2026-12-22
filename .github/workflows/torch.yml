@@ -136,18 +136,18 @@ jobs:
           fi
           force=""
           [ "$FORCE" = true ] && force=--force
-          bash pytorch/build-torch-vulkan.sh --torch="$TORCH" --torchaudio="$AUDIO" --torchcodec="$CODEC" --py="$PYS" --suffix="$SUFFIX" --only="$TARGET" --root="$root" $force
-          # a wheel of every package, torchcodec too (build-torch-vulkan.sh skips it without a usable FFmpeg): a missing
-          # one would come back as not published on every run. cpXY-cpXY or py3-none
-          {
-            echo 'paths<<EOF'
-            for p in "torch-$TORCH" "torchaudio-$AUDIO" "torchcodec-$CODEC"; do
-              found="$(ls "$dist/$p+$SUFFIX-"*"-$PLAT.whl" 2>/dev/null || true)"
-              [ -n "$found" ] || { echo "::error::no $p+$SUFFIX $PLAT wheel in $dist" >&2; exit 1; }
-              echo "$found"
-            done
-            echo EOF
-          } >> "$GITHUB_OUTPUT"
+          build() { bash pytorch/build-torch-vulkan.sh --torch="$TORCH" --torchaudio="$AUDIO" --torchcodec="$CODEC" --py="$PYS" --suffix="$SUFFIX" --only="$TARGET" --root="$root" --pkgs="$1" $force; }
+          # torchcodec on its own: when it fails, or is skipped without a usable FFmpeg, the hours of the other two are
+          # published all the same, and the next run only builds torchcodec
+          build "torch torchaudio"
+          build torchcodec || echo "::warning::torchcodec $CODEC+$SUFFIX $PLAT not built"
+          # cpXY-cpXY or py3-none
+          paths=""
+          for p in "torch-$TORCH" "torchaudio-$AUDIO" "torchcodec-$CODEC"; do
+            found="$(ls "$dist/$p+$SUFFIX-"*"-$PLAT.whl" 2>/dev/null || true)"
+            if [ -n "$found" ]; then paths="$paths$found"$'\n'; else echo "missing=$p+$SUFFIX $PLAT" >> "$GITHUB_OUTPUT"; fi
+          done
+          printf 'paths<<EOF\n%sEOF\n' "$paths" >> "$GITHUB_OUTPUT"
       - name: published wheels reused
         if: runner.os == 'Windows' && env.FORCE != 'true'
         # -ExecutionPolicy Bypass: the runner's .ps1 of the step does not load where running scripts is disabled
@@ -179,9 +179,14 @@ jobs:
           for /f "tokens=3 delims=-" %%b in ("%TARGET%") do set "BACKEND=%%b"
           set "FORCEFLAG="
           if "%FORCE%"=="true" set "FORCEFLAG=--force"
-          call pytorch\build-torch-vulkan.cmd --torch %TORCH% --torchaudio %AUDIO% --torchcodec %CODEC% --py "%PYS%" --backend %BACKEND% --suffix %SUFFIX% --root "%ROOT%" %FORCEFLAG%
+          set "BUILD=pytorch\build-torch-vulkan.cmd --torch %TORCH% --torchaudio %AUDIO% --torchcodec %CODEC% --py "%PYS%" --backend %BACKEND% --suffix %SUFFIX% --root "%ROOT%" %FORCEFLAG%"
+          rem torchcodec on its own, as above
+          call %BUILD% --pkgs "torch torchaudio"
           if errorlevel 1 exit /b 1
+          call %BUILD% --pkgs torchcodec
+          if errorlevel 1 echo ::warning::torchcodec %CODEC%+%SUFFIX% %PLAT% not built
           set "DIST=%ROOT%\dist\%TARGET%"
+          set "MISSING="
           >>"%GITHUB_OUTPUT%" echo paths^<^<EOF
           for %%p in (torch-%TORCH% torchaudio-%AUDIO% torchcodec-%CODEC%) do (
             set "F="
@@ -189,9 +194,11 @@ jobs:
               set "F=1"
               >>"%GITHUB_OUTPUT%" echo %%~ff
             )
-            if not defined F (echo ::error::no %%p+%SUFFIX% %PLAT% wheel in %DIST%& exit /b 1)
+            if not defined F set "MISSING=%%p+%SUFFIX% %PLAT%"
           )
           >>"%GITHUB_OUTPUT%" echo EOF
+          if defined MISSING >>"%GITHUB_OUTPUT%" echo missing=%MISSING%
+          exit /b 0
       # the target's wheels into the torch, torchaudio and torchcodec releases, next to the other versions, as soon as
       # they are built: the other targets are not waited for. A wheel already there stays (its name is its version),
       # unless force. Each one as <name>.part, then under its name; one that fails, again a minute later, 3 times in
@@ -204,6 +211,14 @@ jobs:
           script: |
             const files = process.env.WHEELS.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
             await require('./.github/scripts/release.js')({github, context, core}, files, {release: n => n.split('-')[0], skip: process.env.FORCE !== 'true'})
+      # a missing wheel comes back as not published on every run: the job fails, after the others are up
+      - name: every wheel built
+        if: steps.build.outputs.missing || steps.build-windows.outputs.missing
+        uses: actions/github-script@v8
+        env:
+          MISSING: ${{ steps.build.outputs.missing || steps.build-windows.outputs.missing }}
+        with:
+          script: core.setFailed(`no ${process.env.MISSING} wheel, the log of the build step says why`)
   prune:
     # every run, built or not, but one ended by an older unfinished run, once every build job is done: the older versions
     # of each target's wheels that e2a no longer installs, then e2a's torch_matrix
