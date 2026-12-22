@@ -39,6 +39,8 @@ env:
   # runner label of each target, the platform tag of its wheels, and their local tag (suffix, default vulkan). Windows
   # targets are build-torch-vulkan.cmd's windows-<x64|arm64>-<vulkan|cpu|cuda>, built natively only: an x64 runner for
   # windows-x64-*, GitHub's arm64 one (windows-11-arm) for windows-arm64-*; cu134 is the script's CUDA 13.4 default.
+  # parts: a build longer than the 6 hours of a job on GitHub's runners, in up to 6 jobs one after the other
+  # (torch-part.yml), for one Windows target at most.
   # linux-aarch64-vulkan is on GitHub's arm64 Linux runner (ubuntu-24.04-arm). On macOS e2a takes the +vulkan torch ahead
   # of MPS once its version's wheel is here (MPS stays enabled in it)
   TARGETS: >-
@@ -50,7 +52,7 @@ env:
       {"target": "windows-x64-vulkan", "runner": "win-x64", "plat": "win_amd64"},
       {"target": "windows-arm64-vulkan", "runner": "windows-11-arm", "plat": "win_arm64"},
       {"target": "windows-arm64-cpu", "runner": "windows-11-arm", "plat": "win_arm64", "suffix": "cpu"},
-      {"target": "windows-arm64-cuda", "runner": "windows-11-arm", "plat": "win_arm64", "suffix": "cu134"}
+      {"target": "windows-arm64-cuda", "runner": "windows-11-arm", "plat": "win_arm64", "suffix": "cu134", "parts": true}
     ]
   PYS: '3.12'
 jobs:
@@ -64,6 +66,9 @@ jobs:
       build: ${{ steps.latest.outputs.build }}
       busy: ${{ steps.latest.outputs.busy }}
       matrix: ${{ steps.latest.outputs.matrix }}
+      # the matrix without the target built in parts, and that one with the versions, empty when it is up to date
+      jobs: ${{ steps.latest.outputs.jobs }}
+      parts: ${{ steps.latest.outputs.parts }}
       torch: ${{ steps.latest.outputs.torch }}
       audio: ${{ steps.latest.outputs.audio }}
       codec: ${{ steps.latest.outputs.codec }}
@@ -88,11 +93,11 @@ jobs:
         run: python3 .github/scripts/report.py start
   build:
     needs: check
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.build == 'true' && needs.check.outputs.jobs != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.check.outputs.matrix) }}
+        include: ${{ fromJSON(needs.check.outputs.jobs) }}
     name: ${{ matrix.target }} (${{ matrix.runner }})
     # windows-11-arm and ubuntu-24.04-arm are GitHub's own runners, every other label a self-hosted one
     runs-on: ${{ (startsWith(matrix.runner, 'windows-11') || startsWith(matrix.runner, 'ubuntu-')) && matrix.runner || fromJSON(format('["self-hosted", "{0}"]', matrix.runner)) }}
@@ -150,55 +155,13 @@ jobs:
           printf 'paths<<EOF\n%sEOF\n' "$paths" >> "$GITHUB_OUTPUT"
       - name: published wheels reused
         if: runner.os == 'Windows' && env.FORCE != 'true'
-        # -ExecutionPolicy Bypass: the runner's .ps1 of the step does not load where running scripts is disabled
-        # (win-x64), as git.ps1
-        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; . '{0}'"
-        run: |
-          # the wheels already published: into dist\TARGET, where build-torch-vulkan.cmd takes them instead of building them
-          $root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) 'py-pkg-build' }
-          $dist = Join-Path $root "torch\dist\$env:TARGET"
-          New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          foreach ($n in -split "$env:HAVE") {
-            $f = Join-Path $dist $n
-            if (Test-Path -LiteralPath $f) { continue }
-            curl.exe -fsSL -o "$f.part" "https://github.com/$env:REPO/releases/download/$($n.Split('-')[0])/$($n.Replace('+', '%2B'))"
-            if ($LASTEXITCODE -eq 0) { Move-Item -Force -LiteralPath "$f.part" -Destination $f; "published, reused: $n" } else { Remove-Item -Force -ErrorAction SilentlyContinue -LiteralPath "$f.part" }
-          }
-          exit 0
+        # -ExecutionPolicy Bypass: a .ps1 does not load where running scripts is disabled (win-x64), as git.ps1
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\torch-have.ps1
       - id: build-windows
         if: runner.os == 'Windows'
         shell: cmd
-        run: |
-          set "ROOT=%BUILD_ROOT%"
-          rem at the root of the runner's drive: a service's profile is too deep for torch's paths
-          if not defined ROOT set "ROOT=%GITHUB_WORKSPACE:~0,2%\py-pkg-build"
-          set "ROOT=%ROOT%\torch"
-          rem an empty BUILD_JOBS: the script's own default
-          if "%JOBS%"=="" set "JOBS="
-          rem windows-<arch>-<backend>
-          for /f "tokens=3 delims=-" %%b in ("%TARGET%") do set "BACKEND=%%b"
-          set "FORCEFLAG="
-          if "%FORCE%"=="true" set "FORCEFLAG=--force"
-          set "BUILD=pytorch\build-torch-vulkan.cmd --torch %TORCH% --torchaudio %AUDIO% --torchcodec %CODEC% --py "%PYS%" --backend %BACKEND% --suffix %SUFFIX% --root "%ROOT%" %FORCEFLAG%"
-          rem torchcodec on its own, as above
-          call %BUILD% --pkgs "torch torchaudio"
-          if errorlevel 1 exit /b 1
-          call %BUILD% --pkgs torchcodec
-          if errorlevel 1 echo ::warning::torchcodec %CODEC%+%SUFFIX% %PLAT% not built
-          set "DIST=%ROOT%\dist\%TARGET%"
-          set "MISSING="
-          >>"%GITHUB_OUTPUT%" echo paths^<^<EOF
-          for %%p in (torch-%TORCH% torchaudio-%AUDIO% torchcodec-%CODEC%) do (
-            set "F="
-            for %%f in ("%DIST%\%%p+%SUFFIX%-*-%PLAT%.whl") do (
-              set "F=1"
-              >>"%GITHUB_OUTPUT%" echo %%~ff
-            )
-            if not defined F set "MISSING=%%p+%SUFFIX% %PLAT%"
-          )
-          >>"%GITHUB_OUTPUT%" echo EOF
-          if defined MISSING >>"%GITHUB_OUTPUT%" echo missing=%MISSING%
-          exit /b 0
+        run: call .github\scripts\torch-windows.cmd
       # the target's wheels into the torch, torchaudio and torchcodec releases, next to the other versions, as soon as
       # they are built: the other targets are not waited for. A wheel already there stays (its name is its version),
       # unless force. Each one as <name>.part, then under its name; one that fails, again a minute later, 3 times in
@@ -219,9 +182,67 @@ jobs:
           MISSING: ${{ steps.build.outputs.missing || steps.build-windows.outputs.missing }}
         with:
           script: core.setFailed(`no ${process.env.MISSING} wheel, the log of the build step says why`)
+  # the target built in parts: each one stops its compile before the 6 hours and hands its build disk to the next, the one
+  # that ends it publishes the wheels, the others after it are skipped (torch-part.yml)
+  part-1:
+    name: part 1
+    needs: check
+    if: needs.check.outputs.parts != ''
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: ${{ needs.check.outputs.parts }}
+      force: ${{ inputs.force == true }}
+      part: 1
+  part-2:
+    name: part 2
+    needs: [check, part-1]
+    if: needs.part-1.outputs.state == 'more'
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: ${{ needs.check.outputs.parts }}
+      force: ${{ inputs.force == true }}
+      part: 2
+  part-3:
+    name: part 3
+    needs: [check, part-2]
+    if: needs.part-2.outputs.state == 'more'
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: ${{ needs.check.outputs.parts }}
+      force: ${{ inputs.force == true }}
+      part: 3
+  part-4:
+    name: part 4
+    needs: [check, part-3]
+    if: needs.part-3.outputs.state == 'more'
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: ${{ needs.check.outputs.parts }}
+      force: ${{ inputs.force == true }}
+      part: 4
+  part-5:
+    name: part 5
+    needs: [check, part-4]
+    if: needs.part-4.outputs.state == 'more'
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: ${{ needs.check.outputs.parts }}
+      force: ${{ inputs.force == true }}
+      part: 5
+  part-6:
+    name: part 6
+    needs: [check, part-5]
+    if: needs.part-5.outputs.state == 'more'
+    uses: ./.github/workflows/torch-part.yml
+    with:
+      build: ${{ needs.check.outputs.parts }}
+      force: ${{ inputs.force == true }}
+      part: 6
+      last: true
   prune:
-    # every run, built or not, but one ended by an older unfinished run, once every build job is done: the older versions
-    # of each target's wheels that e2a no longer installs, then e2a's torch_matrix
+    # every run, built or not, but one ended by an older unfinished run, once every build job is done (the parts are not
+    # waited for, the next run sees their wheels): the older versions of each target's wheels that e2a no longer
+    # installs, then e2a's torch_matrix
     needs: [check, build]
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.busy != 'true' }}
     runs-on: ubuntu-latest
@@ -244,7 +265,7 @@ jobs:
         run: python3 .github/scripts/latest.py e2a torch
   report:
     # the end of a run that built, or whose check failed: each job's result, to build_reporter.lol
-    needs: [check, build, prune]
+    needs: [check, build, prune, part-1, part-2, part-3, part-4, part-5, part-6]
     if: ${{ always() && (needs.check.outputs.build == 'true' || needs.check.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
@@ -261,4 +282,5 @@ jobs:
           # a check that failed has no version
           VERSION: ${{ needs.check.outputs.torch && format('{0}, torchaudio {1}, torchcodec {2}', needs.check.outputs.torch, needs.check.outputs.audio, needs.check.outputs.codec) || '' }}
           MATRIX: ${{ needs.check.outputs.matrix }}
+          PARTS_BUILT: ${{ contains(needs.*.outputs.state, 'done') }}
         run: python3 .github/scripts/report.py end

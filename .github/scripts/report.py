@@ -7,12 +7,14 @@
 # X-Build-Signature: sha1=<HMAC-SHA1 of the body, hex> (build_reporter.lol runs on PHP 4: no SHA-256 there). Without
 # them nothing is sent; a report that cannot be sent is a warning, never a failed run.
 # env: GH_TOKEN (gh, end), PROJECT, VERSION, MATRIX (JSON list of {target, runner}), BUILT (servers, end: the targets
-#      the build jobs uploaded, space separated; unset for torch, whose build jobs are one per target), GITHUB_* (the run)
+#      the build jobs uploaded, space separated; unset for torch, whose build jobs are one per target), PARTS_BUILT
+#      (torch, end: true once the target built in parts is published), GITHUB_* (the run)
 import hashlib
 import hmac
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -100,8 +102,10 @@ def end()->None:
     uploaded = os.environ.get('BUILT')
     rows = []
     if uploaded is None:
-        # torch: a build job per target, named "<target> (<runner>)"
-        built = sum(j['name'] in names and j['conclusion'] == 'success' for j in found)
+        # torch: a build job per target, named "<target> (<runner>)", one of them in parts, "<target> (<runner>), part N",
+        # those not needed skipped as "part N"
+        found = [j for j in found if not (j['conclusion'] == 'skipped' and re.fullmatch(r'part \d+', j['name']))]
+        built = sum(j['name'] in names and j['conclusion'] == 'success' for j in found) + (os.environ.get('PARTS_BUILT') == 'true')
         word = 'built'
     else:
         # the servers: a build job per runner (or per target), the targets uploaded in BUILT; a row for each target

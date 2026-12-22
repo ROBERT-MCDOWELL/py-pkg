@@ -865,6 +865,9 @@ if "%BT_TAG%"=="%BT_WANT%" goto :bt_tree_ok
 echo [vk-build] torch: build tree is not from %BT_WANT% - removing it, full build
 rmdir /s /q "%SRC%\torch\build"
 :bt_tree_ok
+rem marked from its start: a build stopped half way is continued by the next run, not started over
+if not exist "%SRC%\torch\build" mkdir "%SRC%\torch\build"
+> "%SRC%\torch\build\.vk_tag" echo %BT_WANT%
 if /i not "%BK%"=="vulkan" goto :bt_vk_ok
 rem torch 2.16 dropped the Vulkan backend from its CMake (USE_VULKAN, cmake\VulkanCodegen.cmake), its sources stay unbuilt
 if not exist "%SRC%\torch\aten\src\ATen\native\vulkan" (echo [vk-build] ERROR: torch %TORCH% has no aten\src\ATen\native\vulkan - pick an older --torch & exit /b 1)
@@ -942,7 +945,7 @@ rem pip's MKL wheels install into VENV\Library\lib and VENV\Library\include
 set "CMAKE_PREFIX_PATH=%VENV%\Library;%VENV%"
 set "MKL_THREADING=SEQ"
 :bt_blas_mark
-if not exist "%SRC%\torch\build\CMakeCache.txt" goto :bt_blas_env_done
+if not exist "%SRC%\torch\build\CMakeCache.txt" (type nul > "%SRC%\torch\build\.vk_%BLASON%" & goto :bt_blas_env_done)
 if exist "%SRC%\torch\build\.vk_%BLASON%" goto :bt_blas_env_done
 set "BT_FRESH=1"
 echo [vk-build] torch: reconfiguring once to build with %BLASON% - this recompiles a large part of ATen
@@ -972,7 +975,6 @@ call :pip_wheel torch %TORCH% || (endlocal & exit /b 1)
 :bt_built
 endlocal & set "WHL=%WHL%"
 if defined BLASON type nul > "%SRC%\torch\build\.vk_%BLASON%"
-> "%SRC%\torch\build\.vk_tag" echo %BT_WANT%
 git -C "%SRC%\torch" checkout -q -- %CLAMPG%
 call :bundle || exit /b 1
 call :install_whl || exit /b 1

@@ -1,0 +1,117 @@
+# One part of a Windows torch build longer than the 6 hours of a job on GitHub's runners (torch.yml, the target with
+# "parts"). The build is on a virtual disk (torch-part.ps1): a part that is not done stops its compile in time and leaves
+# the disk as an artifact of the run, where the next part goes on. The part that ends the build publishes the wheels.
+name: torch part
+on:
+  workflow_call:
+    inputs:
+      build:
+        description: the target of latest.py's parts output, JSON (target, runner, plat, suffix, have, torch, audio, codec, pys)
+        type: string
+        required: true
+      part:
+        description: 1 for the first one
+        type: number
+        required: true
+      last:
+        description: no part after this one, not done is a failure
+        type: boolean
+        default: false
+      force:
+        description: replace wheels already published
+        type: boolean
+        default: false
+      minutes:
+        description: when to stop the compile, counted from the job's start; the rest of the 360 is for the disk
+        type: number
+        default: 310
+    outputs:
+      state:
+        description: more, for the next part, or done, every wheel published
+        value: ${{ jobs.part.outputs.state }}
+jobs:
+  part:
+    name: ${{ fromJSON(inputs.build).target }} (${{ fromJSON(inputs.build).runner }}), part ${{ inputs.part }}
+    runs-on: ${{ fromJSON(inputs.build).runner }}
+    timeout-minutes: 360
+    outputs:
+      state: ${{ steps.state.outputs.state }}
+    env:
+      TORCH: ${{ fromJSON(inputs.build).torch }}
+      AUDIO: ${{ fromJSON(inputs.build).audio }}
+      CODEC: ${{ fromJSON(inputs.build).codec }}
+      PYS: ${{ fromJSON(inputs.build).pys }}
+      TARGET: ${{ fromJSON(inputs.build).target }}
+      PLAT: ${{ fromJSON(inputs.build).plat }}
+      SUFFIX: ${{ fromJSON(inputs.build).suffix }}
+      REPO: ${{ github.repository }}
+      DRIVE: 'T:'
+      BUILD_ROOT: 'T:'
+      MINUTES: ${{ inputs.minutes }}
+      # uv's Python on the build disk too: torch's objects depend on its headers
+      UV_PYTHON_INSTALL_DIR: T:\torch\uv-python
+    steps:
+      - name: start
+        shell: powershell
+        run: |
+          $dir = Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) 'torch-disk'
+          Add-Content -Encoding ascii -LiteralPath $env:GITHUB_ENV -Value "PART_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())", "DISK_DIR=$dir", "DISK=$dir\torch.vhdx", "BEFORE=$(${{ inputs.part }} - 1)"
+      - uses: actions/checkout@v5
+      - name: build disk of the part before
+        if: inputs.part > 1
+        uses: actions/download-artifact@v5
+        with:
+          name: ${{ env.TARGET }}-disk-${{ env.BEFORE }}
+          path: ${{ env.DISK_DIR }}
+      - name: build disk
+        shell: powershell
+        run: .github\scripts\torch-part.ps1 attach
+      - name: published wheels reused
+        if: inputs.part == 1 && !inputs.force
+        shell: powershell
+        env:
+          HAVE: ${{ fromJSON(inputs.build).have }}
+        run: .github\scripts\torch-have.ps1
+      - id: build
+        shell: powershell
+        run: .github\scripts\torch-part.ps1 build
+      - name: build disk closed
+        if: steps.build.outputs.state == 'more' && !inputs.last
+        shell: powershell
+        run: .github\scripts\torch-part.ps1 detach
+      # gone a day later. One per part: a part that failed can be run again from the disk of the one before
+      - name: build disk for the next part
+        if: steps.build.outputs.state == 'more' && !inputs.last
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.TARGET }}-disk-${{ inputs.part }}
+          path: ${{ env.DISK }}
+          compression-level: 1
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+      - name: not done in the last part
+        if: steps.build.outputs.state == 'more' && inputs.last
+        shell: cmd
+        run: echo ::error::%TARGET% is not done after ${{ inputs.part }} parts& exit /b 1
+      # as torch.yml's build jobs
+      - name: upload to the releases
+        if: steps.build.outputs.state == 'built'
+        uses: actions/github-script@v8
+        env:
+          WHEELS: ${{ steps.build.outputs.paths }}
+          FORCE: ${{ inputs.force }}
+        with:
+          script: |
+            const files = process.env.WHEELS.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+            await require('./.github/scripts/release.js')({github, context, core}, files, {release: n => n.split('-')[0], skip: process.env.FORCE !== 'true'})
+      - name: every wheel built
+        if: steps.build.outputs.missing
+        uses: actions/github-script@v8
+        env:
+          MISSING: ${{ steps.build.outputs.missing }}
+        with:
+          script: core.setFailed(`no ${process.env.MISSING} wheel, the log of the build step says why`)
+      - id: state
+        shell: cmd
+        run: echo state=${{ steps.build.outputs.state == 'built' && 'done' || 'more' }}>>"%GITHUB_OUTPUT%"
