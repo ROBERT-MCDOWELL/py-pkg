@@ -1,0 +1,99 @@
+# temporary: the Windows scripts after the removal of Windows arm64, uploads nothing
+name: test-winarm-removed
+on:
+  push:
+    branches: [claude/vigilant-mendel-clowbn]
+    paths: ['.github/workflows/test-winarm-removed.yml']
+permissions:
+  contents: read
+jobs:
+  scripts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ROBERT-MCDOWELL/ebook2audiobook
+          ref: claude/vigilant-mendel-clowbn
+          path: e2a
+      - name: list and help
+        shell: cmd
+        run: |
+          for %%s in (zonos2\build-zonos2.cmd zonos3\build-zonos3.cmd pytorch\build-torch-vulkan.cmd) do (
+            echo ===== %%s --list
+            call %%s --list
+            call echo RESULT %%s list %%^^ERRORLEVEL%%
+          )
+          call zonos2\build-zonos2.cmd --help
+          call pytorch\build-torch-vulkan.cmd --help
+          exit /b 0
+      - name: launcher refused on arm64
+        if: matrix.os == 'windows-11-arm'
+        shell: cmd
+        run: |
+          cd e2a
+          call ebook2audiobook.cmd --headless
+          echo RESULT launcher %ERRORLEVEL%
+          exit /b 0
+      - name: launcher's ffmpeg choice on x64
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          # the launcher itself, its :main replaced by the one function, scoop by a script that only says what it was asked
+          $t = [IO.File]::ReadAllText("$pwd\e2a\ebook2audiobook.cmd")
+          $i = $t.IndexOf("`r`n:main`r`n")
+          $j = $t.IndexOf("`r`n:run_app`r`n")
+          $t = $t.Substring(0, $i) + "`r`n:main`r`necho PKG %FFMPEG_PKG% BIN %FFMPEG_BIN%`r`ncall :check_ffmpeg_variant`r`necho RESULT ffmpeg %ERRORLEVEL%`r`nexit /b 0`r`n" + $t.Substring($j)
+          [IO.File]::WriteAllText("$pwd\e2a\t.cmd", $t)
+          $s = "$env:USERPROFILE\scoop"
+          New-Item -ItemType Directory -Force "$s\shims", "$s\apps" | Out-Null
+          Set-Content "$s\shims\scoop.cmd" "@echo SCOOP %*"
+          foreach ($case in 'static', 'shared') {
+            Remove-Item -Recurse -Force "$s\apps\*" -ErrorAction SilentlyContinue
+            $n = if ($case -eq 'static') { 'ffmpeg' } else { 'ffmpeg-shared' }
+            New-Item -ItemType Directory -Force "$s\apps\$n\current\bin" | Out-Null
+            Set-Content "$s\apps\$n\current\bin\ffmpeg.exe" x
+            if ($case -eq 'shared') { Set-Content "$s\apps\$n\current\bin\avcodec-62.dll" x }
+            "===== $case"
+            cmd /c "cd e2a && t.cmd"
+          }
+          exit 0
+  zonos2:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: windows-x64-cpu-avx2 built and started
+        shell: cmd
+        run: |
+          call zonos2\build-zonos2.cmd --only windows-x64-cpu-avx2 --src D:\z\zonos2.cpp --tools D:\z\tools
+          echo RESULT zonos2 %ERRORLEVEL%
+          dir D:\z\zonos2.cpp\zonos2-server-windows-x64-cpu-avx2.zip
+          D:\z\zonos2.cpp\zonos2-server-windows-x64-cpu-avx2\zonos2-server.exe --help
+          exit /b 0
+  torch:
+    # as far as the compile: Python, MKL, configure; a whole build takes hours
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: torch cpu, stopped once it compiles
+        shell: pwsh
+        run: |
+          $log = "$env:RUNNER_TEMP\torch.log"
+          $p = Start-Process cmd -ArgumentList '/c', "pytorch\build-torch-vulkan.cmd --torch 2.15.0 --torchcodec 1.0.0 --backend cpu --root D:\t --pkgs torch > $log 2>&1" -PassThru -WindowStyle Hidden
+          $end = (Get-Date).AddMinutes(45)
+          while (-not $p.HasExited -and (Get-Date) -lt $end) {
+            Start-Sleep 20
+            if (Select-String -Path $log -Pattern '\[\d{3,}/\d+\]' -Quiet) { 'RESULT torch compiles'; break }
+          }
+          if ($p.HasExited) { "RESULT torch ended $($p.ExitCode)" }
+          Select-String -Path $log -Pattern 'vk-build|BLAS|LAPACK|MKL_|rror' | Select-Object -First 60 | ForEach-Object { $_.Line }
+          Get-Content $log -Tail 5
+          taskkill /T /F /PID $p.Id | Out-Null
+          exit 0
