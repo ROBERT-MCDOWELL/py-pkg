@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  zonos2:
+  zonos3:
     strategy:
       fail-fast: false
       matrix:
@@ -21,30 +21,8 @@ jobs:
       - name: windows-x64-cpu-avx2 built and started
         shell: cmd
         run: |
-          call zonos2\build-zonos2.cmd --only windows-x64-cpu-avx2 --src D:\z\zonos2.cpp --tools D:\z\tools
-          echo RESULT zonos2 %ERRORLEVEL%
-          dir D:\z\zonos2.cpp\zonos2-server-windows-x64-cpu-avx2.zip
-          D:\z\zonos2.cpp\zonos2-server-windows-x64-cpu-avx2\zonos2-server.exe --help
+          call zonos3\build-zonos3.cmd --only windows-x64-cpu-avx2 --src D:\z\zonos3.cpp --tools D:\z\tools
+          echo RESULT zonos3 %ERRORLEVEL%
+          dir /s D:\z\zonos3-server-windows-x64-cpu-avx2.zip
+          D:\z\zonos3.cpp\zonos3-server-windows-x64-cpu-avx2\zonos3-server.exe --help
           exit /b 0
-  torch:
-    # as far as the compile: Python, MKL, configure; a whole build takes hours
-    runs-on: windows-2022
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-      - name: torch cpu, stopped once it compiles
-        shell: powershell
-        run: |
-          $log = "$env:RUNNER_TEMP\torch.log"
-          $p = Start-Process cmd -ArgumentList '/c', "pytorch\build-torch-vulkan.cmd --torch 2.15.0 --torchcodec 1.0.0 --backend cpu --root D:\t --pkgs torch > $log 2>&1" -PassThru -WindowStyle Hidden
-          $null = $p.Handle
-          $end = (Get-Date).AddMinutes(45)
-          while (-not $p.HasExited -and (Get-Date) -lt $end) {
-            Start-Sleep 20
-            if (Select-String -Path $log -Pattern '\[\d{2,}/\d+\]' -Quiet) { 'RESULT torch compiles'; break }
-          }
-          if ($p.HasExited) { "RESULT torch ended $($p.ExitCode)" }
-          Select-String -Path $log -Pattern 'vk-build|BLAS|LAPACK|MKL_|rror' | Select-Object -First 60 | ForEach-Object { $_.Line }
-          Get-Content $log -Tail 5
-          if (-not $p.HasExited) { taskkill /T /F /PID $p.Id | Out-Null }
-          exit 0
