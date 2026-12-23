@@ -5,8 +5,8 @@
 # without waiting for the other targets (.github/scripts/release.js). Every run, an older version of a wheel (same
 # package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest release, no
 # longer installs it; while it does, or e2a cannot be read, it stays. So is a +vulkan torch built from a release without
-# the Vulkan backend (2.16.0). Then e2a: the vulkan and jetson rows of its
-# torch_matrix (lib/conf.py) moved to the newest torch here, once every platform of the row has its wheels (latest.py,
+# the Vulkan backend (2.16.0). Then e2a: the vulkan, jetson and win-arm64-cpu rows of
+# its torch_matrix (lib/conf.py) moved to the newest torch here, once every platform of the row has its wheels (latest.py,
 # e2a; secret E2A_TOKEN, without it only told).
 # Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
 # ~/py-pkg-build, on Windows py-pkg-build at the root of the runner's drive: torch's paths pass Windows' 260 characters

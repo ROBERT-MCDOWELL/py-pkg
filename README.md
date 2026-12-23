@@ -28,7 +28,7 @@ request brings it to e2a.
 
 | Workflow | Value | Moves when |
 |---|---|---|
-| `torch` | `torch_matrix` rows `vulkan` and `jetson*`: `last`, `codec` (`lib/conf.py`) | every platform of the row has its torch and torchaudio wheels, macOS and Jetson one torchcodec; never past the last torch with the Vulkan backend |
+| `torch` | `torch_matrix` rows `vulkan`, `jetson*` and `win-arm64-cpu`: `last`, `codec` (`lib/conf.py`) | every platform of the row has its torch and torchaudio wheels, macOS, Windows arm64 and Jetson one torchcodec; never past the last torch with the Vulkan backend |
 | `audiocpp` | `audiocpp_own_version` (`lib/conf_models.py`) | every package holds the same version |
 | `audiocpp` | `audiocpp_version` | audio.cpp's newest plain release has every package e2a takes from it |
 | `zonos2` | `version` | every package holds the same version |

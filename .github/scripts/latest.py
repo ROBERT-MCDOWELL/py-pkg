@@ -50,7 +50,9 @@ E2A_BRANCH = os.environ.get('E2A_BRANCH', '')
 E2A_CONF = 'lib/conf.py'
 E2A_MODELS = 'lib/conf_models.py'
 # the torch_matrix rows whose torch and torchaudio e2a installs from these releases; every other row has an index of its own
-E2A_ROW = re.compile(r'vulkan|jetson\d+')
+E2A_ROW = re.compile(r'vulkan|jetson\d+|win-arm64-cpu')
+# the local tag and platform of a row not named by its wheels' tag alone: +cpu ones of Windows arm64
+E2A_LANE = {'win-arm64-cpu': ('cpu', 'win_arm64')}
 # a wheel named in e2a's files: torchaudio-2.3.1+jetson5, torch-2.14.1%2Bvulkan-...
 E2A_WHEEL = re.compile(r'\b(?P<pkg>torch|torchaudio|torchcodec)-(?P<ver>\d[\w.]*?)(?:\+|%2B)(?P<tag>[a-z][a-z0-9.]*[a-z0-9])')
 HEADER = "Version of each asset, kept up to date by the weekly build workflows (.github/workflows):\n\n| Asset | Version | sha256 |\n|---|---|---|\n"
@@ -428,6 +430,7 @@ def e2a_tree(root:str)->set:
     if not matrix:
         return set()
     for tag, row in matrix.items():
+        tag = E2A_LANE.get(tag, (tag,))[0]
         last = row.get('last')
         if last:
             used.add(('torch', last, tag))
@@ -586,9 +589,10 @@ def e2a_torch(root:str)->tuple:
     for tag, row in matrix.items():
         if not E2A_ROW.fullmatch(tag) or not row.get('last'):
             continue
-        lane = [m for m in wheels if m['suffix'] == tag]
+        suffix, only = E2A_LANE.get(tag, (tag, ''))
+        lane = [m for m in wheels if m['suffix'] == suffix and only in ('', m['plat'])]
         need = {(m['plat'], m['tags']) for m in lane if m['pkg'] == 'torch' and m['ver'] == row['last']}
-        need |= {(t['plat'], f"{py}-{py}") for t in targets if t.get('suffix', 'vulkan') == tag for py in pys}
+        need |= {(t['plat'], f"{py}-{py}") for t in targets if t.get('suffix', 'vulkan') == suffix and only in ('', t['plat']) for py in pys}
         def lacks(pkg:str, ver:str, where:set)->list[str]:
             # a wheel for that Python, or py3-none for all of them
             return [f"{pkg} {ver} {plat} {tags.split('-')[0]}" for plat, tags in sorted(where) if not any(m['pkg'] == pkg and m['ver'] == ver and m['plat'] == plat and m['tags'] in (tags, 'py3-none') for m in lane)]
