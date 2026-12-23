@@ -5,7 +5,7 @@
 #   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
 #   latest.py published PROJECT                      after the build jobs uploaded (server.yml): the $MATRIX targets
 #                                                    uploaded since $SINCE (check's output), the notes from NOTICEs
-#   latest.py prune                                  torch: each $TARGETS wheel's older versions, and the +vulkan torch ones built without Vulkan, deleted unless e2a uses them
+#   latest.py prune                                  torch: each $TARGETS wheel's older versions, the +vulkan torch ones built without Vulkan, and every RETIRED file, deleted unless e2a uses them
 #   latest.py e2a audiocpp|zonos2|zonos3|torch      e2a's versions of what is published here, moved to it and pushed to
 #                                                    $E2A_REPO ($E2A_TOKEN; without it only told)
 # A server package's version is the first line of its NOTICE (audio.cpp v0.9.8, zonos2.cpp v0.5.2, ZONOS3-Mini
@@ -50,11 +50,12 @@ E2A_BRANCH = os.environ.get('E2A_BRANCH', '')
 E2A_CONF = 'lib/conf.py'
 E2A_MODELS = 'lib/conf_models.py'
 # the torch_matrix rows whose torch and torchaudio e2a installs from these releases; every other row has an index of its own
-E2A_ROW = re.compile(r'vulkan|jetson\d+|win-arm64-cpu')
-# the local tag and platform of a row not named by its wheels' tag alone: +cpu ones of Windows arm64
-E2A_LANE = {'win-arm64-cpu': ('cpu', 'win_arm64')}
+E2A_ROW = re.compile(r'vulkan|jetson\d+')
 # a wheel named in e2a's files: torchaudio-2.3.1+jetson5, torch-2.14.1%2Bvulkan-...
 E2A_WHEEL = re.compile(r'\b(?P<pkg>torch|torchaudio|torchcodec)-(?P<ver>\d[\w.]*?)(?:\+|%2B)(?P<tag>[a-z][a-z0-9.]*[a-z0-9])')
+# files of these releases for a platform no longer built: prune() deletes each one once e2a no longer installs it
+RETIRED = re.compile(r'win_arm64|windows-arm64|^ffmpeg-8\.1-arm64-runtime')
+RETIRED_IN = [*TORCH_PKGS, *PROJECTS, 'ffmpeg']
 HEADER = "Version of each asset, kept up to date by the weekly build workflows (.github/workflows):\n\n| Asset | Version | sha256 |\n|---|---|---|\n"
 # a NOTICE the network kept us from reading: the target waits for the next check, a rebuild for a reset is hours
 UNREAD = 'unread'
@@ -342,10 +343,6 @@ def check_torch()->None:
     out('audio', vers['torchaudio'])
     out('codec', vers['torchcodec'])
     out('matrix', json.dumps(matrix))
-    # the target built in parts (torch-part.yml) apart from the build jobs, with all its jobs need
-    parts = next((t for t in matrix if t.get('parts')), None)
-    out('jobs', json.dumps([t for t in matrix if t is not parts]))
-    out('parts', json.dumps(parts | dict(torch=vers['torch'], audio=vers['torchaudio'], codec=vers['torchcodec'], pys=' '.join(pys))) if parts else '')
     out('build', 'true' if matrix else 'false')
 
 def sha256(path:str)->str:
@@ -430,7 +427,6 @@ def e2a_tree(root:str)->set:
     if not matrix:
         return set()
     for tag, row in matrix.items():
-        tag = E2A_LANE.get(tag, (tag,))[0]
         last = row.get('last')
         if last:
             used.add(('torch', last, tag))
@@ -441,37 +437,46 @@ def e2a_tree(root:str)->set:
             used.add(('torchcodec', row['codec'], tag))
     return used
 
+def e2a_files(root:str)->set:
+    # the names of the files of these releases (server packages) that the e2a checkout at root downloads by their URL
+    r = subprocess.run(['git', '-C', root, 'grep', '-hoIiE', r'/py-pkg/releases/download/[a-z0-9_-]+/[a-z0-9_.%+-]+'], capture_output=True, text=True)
+    return {line.rsplit('/', 1)[-1] for line in r.stdout.splitlines()}
+
 def e2a_clone(ref:str, d:str, repo:str=E2A)->str:
     # e2a at ref ('': its default branch) into d; the error, '' when cloned
     r = subprocess.run(['git', 'clone', '-q', '--depth', '1', *(['--branch', ref] if ref else []), f"https://github.com/{repo}", d], capture_output=True, text=True)
     return ' '.join(r.stderr.split()) or 'git clone failed' if r.returncode else ''
 
-def e2a_used()->Optional[set]:
-    # the wheels e2a installs from its default branch or its latest release. None: one of them not read, then nothing
-    # can be known unused
+def e2a_used()->Optional[tuple]:
+    # the wheels e2a installs from its default branch or its latest release, and the files it downloads. None: one of
+    # them not read, then nothing can be known unused
     rel = api(f"repos/{E2A}/releases/latest", check=False)
     if not rel or not rel.get('tag_name'):
-        print(f"::warning::{E2A}: latest release not found, no wheel deleted")
+        print(f"::warning::{E2A}: latest release not found, nothing deleted")
         return None
     used = set()
+    files = set()
     for ref in ('', rel['tag_name']):
         with tempfile.TemporaryDirectory() as d:
             err = e2a_clone(ref, d)
             found = set() if err else e2a_tree(d)
-        if not found:
-            print(f"::warning::{E2A} {ref or 'default branch'}: {err or 'no torch_matrix found'}, no wheel deleted")
+            named = set() if err else e2a_files(d)
+        if not found or not named:
+            print(f"::warning::{E2A} {ref or 'default branch'}: {err or ('no py-pkg file found' if found else 'no torch_matrix found')}, nothing deleted")
             return None
-        print(f"{E2A} {ref or 'default branch'}: {len(found)} wheels in use")
+        print(f"{E2A} {ref or 'default branch'}: {len(found)} wheels and {len(named)} files in use")
         used |= found
-    return used
+        files |= named
+    return used, files
 
 def prune()->None:
     # per $TARGETS local tag and platform, each package's versions older than its newest published one, and the +vulkan
-    # torch ones built without the backend: deleted unless e2a (default branch or latest release) installs them. Other
-    # local tags (+jetson5 ...) and platforms stay
-    used = e2a_used()
-    if used is None:
+    # torch ones built without the backend: deleted unless e2a (default branch or latest release) installs them. So is
+    # every RETIRED file. Other local tags (+jetson5 ...) and platforms stay
+    found = e2a_used()
+    if found is None:
         return
+    used, files = found
     lanes = {(t.get('suffix', 'vulkan'), t['plat']) for t in json.loads(os.environ['TARGETS'])}
     # a +vulkan torch past it has no Vulkan in it (2.16.0): never the newest one, or the good ones would go, and deleted
     # itself once a good one is published for its platform
@@ -490,6 +495,15 @@ def prune()->None:
                 why = f"no Vulkan in torch {m['ver']}, {last} is the last with it" if vkey(m['ver']) > vkey(newest) else f"{newest}+{suffix} published and e2a does not use {m['ver']}"
                 print(f"- {p}: {name} deleted, {why}")
                 gh('release', 'delete-asset', p, name, '--repo', REPO, '--yes')
+    for p in RETIRED_IN:
+        for name in sorted(a['name'] for a in (release(p) or {}).get('assets', []) if RETIRED.search(a['name'])):
+            # a wheel of another tag than E2A_ROW's (+cpu, +cu134): e2a has its own index for it
+            m = WHEEL.match(name)
+            if E2A_ROW.fullmatch(m['suffix']) and (m['pkg'], m['ver'], m['suffix']) in used if m else name in files:
+                print(f"- {p}: {name} kept, its platform is no longer built but e2a still installs it")
+                continue
+            print(f"- {p}: {name} deleted, its platform is no longer built and e2a does not use it")
+            gh('release', 'delete-asset', p, name, '--repo', REPO, '--yes')
 
 def e2a_set(text:str, rx:str, value:str, what:str)->str:
     # the one value between rx's two groups, the rest of the file as it is
@@ -576,7 +590,7 @@ def e2a_servers(project:str, root:str)->tuple:
 def e2a_torch(root:str)->tuple:
     # conf.py with each E2A_ROW at the newest torch published here for it: a wheel on every platform and Python its
     # torch of now has one for, and on every $TARGETS platform of its tag for $PYS; the torchaudio e2a pairs with it
-    # (e2a_audio) next to each; where e2a takes torchcodec from here too (macOS, Windows arm64, Jetson), one on all of
+    # (e2a_audio) next to each; where e2a takes torchcodec from here too (macOS, Jetson), one on all of
     # them, the row's or a newer one. Same return as e2a_servers
     with open(os.path.join(root, E2A_CONF), encoding='utf-8', newline='') as f:
         text = f.read()
@@ -589,10 +603,9 @@ def e2a_torch(root:str)->tuple:
     for tag, row in matrix.items():
         if not E2A_ROW.fullmatch(tag) or not row.get('last'):
             continue
-        suffix, only = E2A_LANE.get(tag, (tag, ''))
-        lane = [m for m in wheels if m['suffix'] == suffix and only in ('', m['plat'])]
+        lane = [m for m in wheels if m['suffix'] == tag]
         need = {(m['plat'], m['tags']) for m in lane if m['pkg'] == 'torch' and m['ver'] == row['last']}
-        need |= {(t['plat'], f"{py}-{py}") for t in targets if t.get('suffix', 'vulkan') == suffix and only in ('', t['plat']) for py in pys}
+        need |= {(t['plat'], f"{py}-{py}") for t in targets if t.get('suffix', 'vulkan') == tag for py in pys}
         def lacks(pkg:str, ver:str, where:set)->list[str]:
             # a wheel for that Python, or py3-none for all of them
             return [f"{pkg} {ver} {plat} {tags.split('-')[0]}" for plat, tags in sorted(where) if not any(m['pkg'] == pkg and m['ver'] == ver and m['plat'] == plat and m['tags'] in (tags, 'py3-none') for m in lane)]
@@ -601,7 +614,7 @@ def e2a_torch(root:str)->tuple:
             # past it, a +vulkan torch was built without the backend (2.16.0)
             last = torch_vulkan()
             news = {v for v in news if vkey(v) <= vkey(last)}
-        own = {(plat, tags) for plat, tags in need if tag != 'vulkan' or plat.startswith('macosx') or plat == 'win_arm64'} if row.get('codec') else set()
+        own = {(plat, tags) for plat, tags in need if tag != 'vulkan' or plat.startswith('macosx')} if row.get('codec') else set()
         codecs = sorted({m['ver'] for m in lane if m['pkg'] == 'torchcodec' and vkey(m['ver']) >= vkey(row.get('codec') or '0')}, key=vkey, reverse=True)
         codec = next((c for c in codecs if not lacks('torchcodec', c, own)), None) if own else row.get('codec', '')
         for ver in sorted(news, key=vkey, reverse=True):

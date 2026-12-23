@@ -2,8 +2,7 @@
 # Builds the e2a audiocpp-server packages (audio.cpp, 0xShug0) that audio.cpp's own releases leave out: Linux aarch64
 # (Jetson, ARM CPU, ARM CUDA servers, in Docker), Linux x86_64 for old distros (CPU and Vulkan with zig, CUDA in
 # Docker), Intel Macs and Apple Silicon Macs older than macOS 13.3.
-# Windows x64 needs nothing: audio.cpp's own Windows CPU, Vulkan and CUDA 12 / 13 packages already cover it. Windows
-# arm64, which they leave out: build-audiocpp.cmd, on a Windows arm64 machine.
+# Windows x64 needs nothing: audio.cpp's own Windows CPU, Vulkan and CUDA 12 / 13 packages already cover it.
 # Run ./build-audiocpp.sh --help for the targets and options, --list for what this machine can build now.
 set -euo pipefail
 usage(){
@@ -15,8 +14,7 @@ audiocpp-server-<target>.tar.gz in the audio.cpp folder, named like e2a download
 ROBERT-MCDOWELL/py-pkg (upload with: gh release upload audiocpp --clobber ...).
 Only what audio.cpp's own releases leave out: their Linux packages need glibc 2.38, GLIBCXX_3.4.32 and libgomp, their
 Linux CUDA server needs the system's CUDA and OpenSSL, their Mac packages need macOS 13.3, and there is no Linux ARM
-or Jetson package. Windows x64 is covered by them (CPU, Vulkan, CUDA 12.4 / 13.3 with their cudart zips); Windows
-arm64 is not: build-audiocpp.cmd builds it, on a Windows arm64 machine.
+or Jetson package. Windows x64 is covered by them (CPU, Vulkan, CUDA 12.4 / 13.3 with their cudart zips).
 The machine type decides the targets; a target whose tools are missing is skipped with the reason (an explicit
 --only stops instead).
 
@@ -124,8 +122,8 @@ LLVM_TAG=llvmorg-22.1.8
 # (seed_vc, soulx_singer), voice isolator (voice_isolator) and the music of its interludes (magenta_realtime_3); their
 # dependencies (miocodec, omnivoice for reverb, qwen3_forced_aligner) are linked by audio.cpp itself. moss holds
 # moss_tts_local and moss_tts_nano. kitten_tts is e2a's kitten_tts2 engine (KittenTTS 2 Mini); audio.cpp's kitten_tts2
-# family (the 1.7B KittenTTS 2) e2a runs in its own venv, not here. A family e2a starts to use goes in this list and in
-# build-audiocpp.cmd's: the server refuses one left out ("unsupported model family hint")
+# family (the 1.7B KittenTTS 2) e2a runs in its own venv, not here. A family e2a starts to use goes in this list: the
+# server refuses one left out ("unsupported model family hint")
 E2A_MODELS="breeze_tts,chatterbox,chotu_tts,confucius4_tts,cosyvoice3,dots_tts,dramabox,fish_audio,firered_audio,fireredtts3,gigaedge_tts,higgs_audio_tts,index_tts2,irodori_tts,irodori_tts_v5,kale_tts,kitten_tts,kokoro_tts,kugelaudio,libra_tts,longcat_audiodit2,m5_tts,magpie_tts,maya1,miotts,moss,neutts,pocket_tts,qwen3_tts,reverb,supertonic,tiny_voca,vibevoice,voxcpm2,voxmel_tts,voxtral_tts,seed_vc,soulx_singer,voice_isolator,qwen3_asr,magenta_realtime_3"
 case "$MODELS" in
   full) MODEL_FLAGS="-DAUDIOCPP_MODEL_SET=full";;
@@ -156,7 +154,7 @@ case "$HOST" in
   Linux-x86_64) ALL="linux-x64-cpu-avx2 linux-x64-cpu-sse42 linux-x64-vulkan linux-x64-cuda12 linux-x64-cuda13";;
   Darwin-x86_64) ALL="macos-x86_64 macos-x86_64-vulkan";;
   Darwin-arm64) ALL="macos-arm64";;
-  *) echo "no audiocpp targets for a $HOST machine (supported: Linux x86_64, Linux aarch64, Mac; Windows arm64: build-audiocpp.cmd; Windows x64: audio.cpp's own packages)"; exit 1;;
+  *) echo "no audiocpp targets for a $HOST machine (supported: Linux x86_64, Linux aarch64, Mac; Windows x64: audio.cpp's own packages)"; exit 1;;
 esac
 # the macos-* packages target macOS 11.0: a Mac older than that has no SDK for it
 if [ "$(uname -s)" = Darwin ]; then

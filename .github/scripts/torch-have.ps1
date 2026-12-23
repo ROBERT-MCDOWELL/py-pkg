@@ -1,5 +1,5 @@
 # the wheels already published into dist\TARGET, where build-torch-vulkan.cmd takes them instead of building them
-# (torch.yml, torch-part.yml). env: HAVE (their names, space separated), TARGET, REPO, BUILD_ROOT (default py-pkg-build
+# (torch.yml). env: HAVE (their names, space separated), TARGET, REPO, BUILD_ROOT (default py-pkg-build
 # at the root of the runner's drive), GITHUB_WORKSPACE
 $ErrorActionPreference = 'Stop'
 $root = if ($env:BUILD_ROOT) { $env:BUILD_ROOT } else { Join-Path (Split-Path -Qualifier $env:GITHUB_WORKSPACE) 'py-pkg-build' }

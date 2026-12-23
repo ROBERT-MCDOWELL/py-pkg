@@ -1,5 +1,5 @@
 @echo off
-rem a Windows target's wheels, built with pytorch\build-torch-vulkan.cmd (torch.yml, torch-part.yml). Into $GITHUB_OUTPUT:
+rem a Windows target's wheels, built with pytorch\build-torch-vulkan.cmd (torch.yml). Into $GITHUB_OUTPUT:
 rem paths, the wheels there are, and missing, one there is not. env: TORCH, AUDIO, CODEC, PYS, TARGET, PLAT, SUFFIX, FORCE,
 rem BUILD_ROOT, JOBS (the last two may be empty), GITHUB_WORKSPACE, GITHUB_OUTPUT
 set "ROOT=%BUILD_ROOT%"

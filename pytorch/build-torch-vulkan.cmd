@@ -1,6 +1,6 @@
 @echo off
-rem build-torch-vulkan.cmd - torch/torchaudio/torchcodec wheels for Windows x64 / arm64: with the PyTorch Vulkan backend,
-rem CPU only, or with CUDA (on arm64 NVIDIA's Windows arm64 CUDA, 13.4.1 and newer) - --backend picks them.
+rem build-torch-vulkan.cmd - torch/torchaudio/torchcodec wheels for Windows x64: with the PyTorch Vulkan backend, CPU only,
+rem or with CUDA - --backend picks them.
 rem Runs from any command prompt: it loads the Visual Studio C++ environment for this machine itself (vswhere + vcvarsall).
 rem Linux and macOS: build-torch-vulkan.sh. build-torch-vulkan.cmd --help for the options, --list for this machine.
 setlocal EnableExtensions DisableDelayedExpansion
@@ -22,7 +22,6 @@ if not defined INSTALL_FFMPEG set "INSTALL_FFMPEG=1"
 if not defined CUDA_VER set "CUDA_VER=13.4.3"
 if not defined CUDNN_VER set "CUDNN_VER=9.28.1"
 if not defined CUDA_ARCH set "CUDA_ARCH=auto"
-if not defined APL_VER set "APL_VER=24.10"
 rem BtbN's rolling "latest" release keeps only its two newest FFmpeg release branches and follows their minor
 rem releases (9.0 became 9.1): the newest one here that it still has, and torchcodec accepts, is taken
 set "FFBTBN=9.3 9.2 9.1 9.0 8.2 8.1 8.0 7.1"
@@ -57,7 +56,6 @@ if /i "%~1"=="--codec-ffmpeg" (set "OPT=CODEC_FFMPEG" & goto :value)
 if /i "%~1"=="--cuda" (set "OPT=CUDA_VER" & goto :value)
 if /i "%~1"=="--cudnn" (set "OPT=CUDNN_VER" & goto :value)
 if /i "%~1"=="--cuda-arch" (set "OPT=CUDA_ARCH" & goto :value)
-if /i "%~1"=="--apl" (set "OPT=APL_VER" & goto :value)
 echo unknown option: %~1 - see --help
 exit /b 1
 :value
@@ -74,10 +72,7 @@ set "HA=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "HA=%PROCESSOR_ARCHITEW6432%"
 set "HOSTA="
 if /i "%HA%"=="AMD64" set "HOSTA=x64"
-if /i "%HA%"=="ARM64" set "HOSTA=arm64"
-if not defined HOSTA (echo unsupported machine %HA% & exit /b 1)
-rem arm64 wheels need a native arm64 Python: uv has those from 3.11 on, an x64 one would run emulated and build x64 wheels
-if "%HOSTA%"=="arm64" for %%v in (%PYS%) do for %%o in (3.8 3.9 3.10) do if "%%v"=="%%o" (echo windows-arm64 builds need Python 3.11 or newer - uv has no native arm64 Python %%v & exit /b 1)
+if not defined HOSTA (echo unsupported machine %HA%, Windows x64 only & exit /b 1)
 call :vs_env
 call :find_sdk
 call :cuda_ver
@@ -130,14 +125,14 @@ exit /b 0
 rem ---------------------------------------------------------------- subroutines
 :usage
 echo Usage: build-torch-vulkan.cmd --torch=VER --torchcodec=VER [options]
-echo Builds torch, torchaudio and torchcodec wheels for this Windows machine, x64 or arm64, with one or more backends:
+echo Builds torch, torchaudio and torchcodec wheels for Windows x64, with one or more backends:
 echo   vulkan  windows-ARCH-vulkan: the PyTorch Vulkan backend. The torch wheel carries vulkan-1.dll, so it imports on
 echo           machines without a Vulkan runtime - Vulkan is then simply unavailable
 echo   cpu     windows-ARCH-cpu: CPU only
 echo   cuda    windows-ARCH-cuda: CUDA and cuDNN, downloaded into ROOT\tools and bundled into the torch wheel, so users
-echo           need only the NVIDIA driver. arm64: NVIDIA's Windows arm64 CUDA, which starts at 13.4.1
-echo Each backend is a full torch build of its own, with the CPU BLAS and LAPACK of the official wheels: MKL on x64, Arm
-echo Performance Libraries on arm64. Linux and macOS: build-torch-vulkan.sh.
+echo           need only the NVIDIA driver
+echo Each backend is a full torch build of its own, with the CPU BLAS and LAPACK of the official wheels, MKL.
+echo Linux and macOS: build-torch-vulkan.sh.
 echo Versions - no built-in default for torch and torchcodec: name them on every run           [env]
 echo   --torch=VER             torch to build, e.g. 2.14.1 - the Vulkan backend is still in the tree in 2.15.0  [TORCH]
 echo   --torchcodec=VER        torchcodec to build, e.g. 0.17.0 - 0.12+ works with every torch 2.11+           [CODEC]
@@ -149,7 +144,6 @@ echo   -l, --list              what this machine can build now, for every backen
 echo   --backend "vulkan cpu"  backends to build: vulkan, cpu, cuda                        [BACKENDS] default: %BACKENDS%
 echo   --pkgs "torch ..."      packages to build                                            [PKGS]    default: %PKGS%
 echo   --py "3.11 3.12"        Python versions from uv, one full torch build each            [PYS]     default: %PYS%
-echo                           arm64: 3.11 or newer - native arm64 Pythons, checked before the build
 echo   --suffix TAG            local version tag, e.g. 2.14.1+vulkan                         [SUFFIX]  default: the backend,
 echo                           vulkan, cpu, or cuXY for CUDA X.Y - cu134 for the default CUDA
 echo   --root DIR              sources, venvs and wheels                                     [ROOT]    default: .\pytorch-vulkan
@@ -158,14 +152,14 @@ echo                           RAM minus 8 GB for linking, divided by 3 GB; a fa
 echo   --clean                 git clean the checkouts first - do it when changing versions  [CLEAN=1]
 echo   --force                 rebuild packages whose wheel is already in dist               [FORCE=1]
 echo                           default: a package whose wheel for this version and Python is in dist is skipped
-echo   --codec-ffmpeg MODE     torchcodec FFmpeg: auto, s3 - PyTorch's LGPL builds, x64 only, [CODEC_FFMPEG] default: auto
-echo                           btbn - BtbN's LGPL shared build, fetched into ROOT\tools, x64 and arm64,
+echo   --codec-ffmpeg MODE     torchcodec FFmpeg: auto, s3 - PyTorch's LGPL builds,           [CODEC_FFMPEG] default: auto
+echo                           btbn - BtbN's LGPL shared build, fetched into ROOT\tools,
 echo                           local - pkg-config, redistributable only if that FFmpeg is LGPL
-echo                           auto = s3 on x64; on arm64 local if pkg-config finds one, else btbn
+echo                           auto = s3
 echo                           s3 builds for every FFmpeg major torchcodec supports, btbn and local for theirs only
 echo   --no-bundle             do not put vulkan-1.dll into the vulkan torch wheel            [NO_BUNDLE=1]
-echo   --install-vulkan        run the Vulkan install job on any host                        [INSTALL_VK=1]
-echo   --no-install-vulkan     never run it                                                  [INSTALL_VK=0]  default: arm64 hosts
+echo   --install-vulkan        run the Vulkan install job                                    [INSTALL_VK=1]
+echo   --no-install-vulkan     never run it                                                  [INSTALL_VK=0]  default
 echo                           checks the GPU for a Vulkan driver; without one the wheels still build and the probe
 echo                           shows vulkan_available False, with a hint on which driver to install
 echo   --no-install-sdk        do not install the LunarG Vulkan SDK when it is missing        [INSTALL_SDK=0] default: installs it
@@ -173,12 +167,12 @@ echo                           latest SDK for this architecture into %%LOCALAPPD
 echo                           copy-only, may show a UAC prompt; also fetches LunarG's vulkan-1.dll to bundle if needed
 echo   --install-buildtools    install Visual Studio 2022 Build Tools with C++ through winget [INSTALL_BT=1]  several GB, UAC
 echo   --no-install-ffmpeg     fetch no FFmpeg for torchcodec                                [INSTALL_FFMPEG=0] default: fetches it
-echo                           auto on arm64 then needs a local one. At run time torchcodec loads FFmpeg from the first
-echo                           ffmpeg.exe on PATH - a shared build, FFmpeg 4 to 9; without one: BtbN's LGPL shared build,
+echo                           At run time torchcodec loads FFmpeg from the first ffmpeg.exe on PATH - a shared build,
+echo                           FFmpeg 4 to 9; without one: BtbN's LGPL shared build,
 echo                           else Gyan.dev's x64 build, into ROOT\tools
 echo CUDA backend                                                                           [env]
 echo   --cuda X.Y.Z            CUDA release, from NVIDIA's redistributable archives, about 2 GB [CUDA_VER] default: %CUDA_VER%
-echo                           into ROOT\tools, checksum-verified - no installer, no admin rights; arm64: 13.4.1 or newer
+echo                           into ROOT\tools, checksum-verified - no installer, no admin rights
 echo   --cudnn VER             cuDNN release, about 1 GB, 0 for none                        [CUDNN_VER] default: %CUDNN_VER%
 echo   --cuda-arch "LIST"      CUDA architectures, e.g. "8.6;12.0" - quote the list           [CUDA_ARCH] default: auto
 echo                           auto = this machine's NVIDIA GPUs from nvidia-smi, else 7.5 8.0 8.6 9.0 10.0 12.0 like
@@ -186,22 +180,14 @@ echo                           the official CUDA 13 wheels - each architecture a
 echo   NVCC_ALLOW_UNSUPPORTED=1  let nvcc accept a Visual Studio newer than its CUDA release supports
 echo   USE_MEM_EFF_ATTENTION=0 like every USE_* variable, reaches torch's CMake: leaves out memory-efficient attention,
 echo                           47 cutlass kernels, the heaviest CUDA files; torch builds no flash attention with MSVC
-echo arm64 BLAS                                                                             [env]
-echo   --apl VER               Arm Performance Libraries for BLAS and LAPACK, 0 for none     [APL_VER] default: %APL_VER%
-echo                           the release PyTorch's own win_arm64 wheels use; unpacked from Arm's MSI without admin
-echo                           rights into ROOT\tools, armpl_lp64.dll goes into torch\lib; without it torch has Eigen's
-echo                           slow BLAS and no LAPACK
 echo   -h, --help
 echo Output
-echo   ROOT\dist\TARGET\PKG-VER+SUFFIX-cpXY-cpXY-win_amd64.whl or win_arm64.whl, sources in ROOT\src-TARGET
+echo   ROOT\dist\TARGET\PKG-VER+SUFFIX-cpXY-cpXY-win_amd64.whl, sources in ROOT\src-TARGET
 echo   Each build ends with a probe of the ops TTS models use, on the backend's device.
 echo Needs
 echo   Visual Studio 2022 or its Build Tools with the C++ workload for this machine - found with vswhere, no special
 echo   prompt needed, or --install-buildtools; git; network access. uv, and the backend's SDKs, are installed if missing
-echo   Windows arm64: PyTorch's own win_arm64 wheels are CPU-only torch, no torchaudio or torchcodec - this builds all three
-echo   Vulkan on Windows arm64: Snapdragon X has a native Qualcomm driver; older Snapdragons need Microsoft's
-echo   OpenCL, OpenGL, and Vulkan Compatibility Pack from the Microsoft Store
-echo   CUDA: building needs no GPU; running needs an NVIDIA GPU and driver - on arm64 NVIDIA's Windows on Arm GPUs
+echo   CUDA: building needs no GPU; running needs an NVIDIA GPU and driver
 echo Examples
 echo   build-torch-vulkan.cmd --list
 echo   build-torch-vulkan.cmd --torch=2.14.1 --torchcodec=0.17.0
@@ -221,10 +207,7 @@ call pkg-config --exists libavutil libavcodec libavformat libavfilter libswscale
 exit /b 0
 :codec_mode
 if /i not "%CODEC_FFMPEG%"=="auto" (set "CMODE=%CODEC_FFMPEG%" & exit /b 0)
-if "%HOSTA%"=="x64" (set "CMODE=s3" & exit /b 0)
-set "CMODE=skip"
-call :local_ffmpeg && (set "CMODE=local" & exit /b 0)
-if "%INSTALL_FFMPEG%"=="1" set "CMODE=btbn"
+set "CMODE=s3"
 exit /b 0
 :cuda_ver
 rem CU_NUM (130403 for 13.4.3), CU_MAJ and CU_TAG (cu134) from --cuda X.Y.Z; CU_NUM stays 0 for anything else
@@ -268,14 +251,9 @@ if "%INSTALL_SDK%"=="1" goto :miss_codec
 if "%LOADER%"=="no" set "MISS=%MISS% vulkan-1.dll to bundle - install the Vulkan runtime or use --no-bundle,"
 goto :miss_codec
 :miss_cuda
-if not "%CU_NUM%"=="0" goto :miss_cuda_arch
-set "MISS=%MISS% a full CUDA release for --cuda, e.g. 13.4.3,"
-goto :miss_codec
-:miss_cuda_arch
-if "%HOSTA%"=="arm64" if %CU_NUM% LSS 130401 set "MISS=%MISS% CUDA 13.4.1 or newer for --cuda - NVIDIA's Windows arm64 CUDA starts there,"
+if "%CU_NUM%"=="0" set "MISS=%MISS% a full CUDA release for --cuda, e.g. 13.4.3,"
 :miss_codec
 call :want torchcodec || exit /b 0
-if /i "%CODEC_FFMPEG%"=="s3" if "%HOSTA%"=="arm64" set "MISS=%MISS% S3 FFmpeg for arm64 - PyTorch has none, use --codec-ffmpeg btbn or local,"
 if /i not "%CODEC_FFMPEG%"=="local" exit /b 0
 call :local_ffmpeg || set "MISS=%MISS% pkg-config + a shared FFmpeg on PKG_CONFIG_PATH,"
 exit /b 0
@@ -290,9 +268,7 @@ rem %1 backend: its --list line
 call :missing %~1
 if defined MISS (echo   windows-%HOSTA%-%~1   missing:%MISS:~0,-1% - see --help & exit /b 0)
 set "NOTE="
-call :want torchcodec && if "%CMODE%"=="skip" set "NOTE= - torchcodec skipped: no FFmpeg for it, see --help"
 call :want torchcodec && if "%CMODE%"=="btbn" if not exist "%ROOT%\tools\ffmpeg-%HOSTA%\lib\pkgconfig\libavcodec.pc" set "NOTE= - fetches BtbN's LGPL FFmpeg for torchcodec"
-if "%HOSTA%"=="arm64" if not "%APL_VER%"=="0" if not exist "%ROOT%\tools\apl-%APL_VER%" set "NOTE=%NOTE% - fetches Arm Performance Libraries %APL_VER%"
 if /i "%~1"=="vulkan" if "%INSTALL_SDK%"=="1" if not exist "%VULKAN_SDK%\Include\vulkan\vulkan.h" set "NOTE=%NOTE% - installs the Vulkan SDK first"
 if /i "%~1"=="cuda" if not exist "%ROOT%\tools\cuda-%CUDA_VER%-%HOSTA%\.vk_complete" set "NOTE=%NOTE% - downloads CUDA %CUDA_VER%, about 2 GB"
 if /i "%~1"=="cuda" if not "%CUDNN_VER%"=="0" if not exist "%ROOT%\tools\cudnn-%CUDNN_VER%-cuda%CU_MAJ%-%HOSTA%\.vk_complete" set "NOTE=%NOTE% - downloads cuDNN %CUDNN_VER%, about 1 GB"
@@ -317,7 +293,6 @@ set "BNOTE="
 set "BLASNOTE=MKL"
 if /i "%BK%"=="vulkan" call :prep_vulkan || exit /b 1
 if /i "%BK%"=="cuda" call :prep_cuda || exit /b 1
-if "%HOSTA%"=="arm64" call :prep_apl
 set "BASEPATH=%PATH%"
 set "CLEANNOW=%CLEAN%"
 echo [vk-build] %TARGET%: torch %TORCH%, torchaudio %AUDIO%, torchcodec %CODEC% +%SUFFIX%, python %PYS%, %JOBS% jobs, packages: %PKGS%
@@ -361,18 +336,12 @@ rem merged into one toolkit folder: the compiler (nvcc, crt, nvvm), the runtime,
 rem 13.2, cccl from 13.3) and the libraries torch links. No installer, no driver, no admin rights
 set "CUPLAT=windows-x86_64"
 set "CPD=x64"
-if "%HOSTA%"=="arm64" (set "CUPLAT=windows-arm64" & set "CPD=arm64")
 set "CUDADIR=%ROOT%\tools\cuda-%CUDA_VER%-%HOSTA%"
 if exist "%CUDADIR%\.vk_complete" exit /b 0
 if exist "%CUDADIR%" rmdir /s /q "%CUDADIR%"
 echo [vk-build] downloading CUDA %CUDA_VER% for %CUPLAT% into %CUDADIR%: compiler, runtime and the libraries torch links, about 2 GB
 powershell -NoProfile -ExecutionPolicy Bypass -c "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$v='%CUDA_VER%';$p='%CUPLAT%';$d='%CUDADIR%';$b='https://developer.download.nvidia.com/compute/cuda/redist/';$j=Invoke-RestMethod ($b+'redistrib_'+$v+'.json');New-Item -ItemType Directory -Force $d | Out-Null;foreach($c in @('cuda_nvcc','cuda_crt','libnvvm','cuda_cudart','cuda_cccl','cccl','cuda_nvrtc','cuda_nvtx','cuda_cupti','cuda_profiler_api','cuda_nvml_dev','libcublas','libcufft','libcurand','libcusolver','libcusparse','libnvjitlink')){$e=$j.$c.$p;if(-not $e){continue};$z=Join-Path $env:TEMP ([IO.Path]::GetFileName($e.relative_path));Write-Host ('[vk-build]   '+$c+' '+$j.$c.version);Invoke-WebRequest -UseBasicParsing ($b+$e.relative_path) -OutFile $z;if((Get-FileHash -Algorithm SHA256 $z).Hash -ne $e.sha256.ToUpper()){throw ('checksum mismatch: '+$c)};$t=Join-Path $env:TEMP ('vkcuda'+[guid]::NewGuid().ToString('N'));Expand-Archive -LiteralPath $z -DestinationPath $t -Force;$r=(Get-ChildItem $t | Select-Object -First 1).FullName;robocopy $r $d /E /NFL /NDL /NJH /NJS /NP | Out-Null;if($LASTEXITCODE -ge 8){throw ('copy failed: '+$c)};Remove-Item $t -Recurse -Force;Remove-Item $z};exit 0" || exit /b 1
 if not exist "%CUDADIR%\bin\nvcc.exe" (echo [vk-build] ERROR: CUDA %CUDA_VER% has no bin\nvcc.exe for %CUPLAT% - check that release on developer.download.nvidia.com/compute/cuda/redist & exit /b 1)
-if not "%HOSTA%"=="arm64" goto :ecu_done
-rem torch's own FindCUDAToolkit, its install step and torch.utils.cpp_extension know only CUDA's x64 folder names: the
-rem arm64 toolkit's lib\arm64 and bin\arm64 get lib\x64 and bin\x64 junctions to them, copies where junctions fail
-for %%d in (lib bin) do if not exist "%CUDADIR%\%%d\x64" mklink /J "%CUDADIR%\%%d\x64" "%CUDADIR%\%%d\arm64" >nul 2>&1 || xcopy /e /i /q /y "%CUDADIR%\%%d\arm64" "%CUDADIR%\%%d\x64" >nul
-:ecu_done
 type nul > "%CUDADIR%\.vk_complete"
 exit /b 0
 :ensure_cudnn
@@ -424,55 +393,13 @@ nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader > "
 for /f "usebackq tokens=1-3 delims=," %%a in ("%NVOUT%") do if not defined NV_GPU set "NV_GPU=%%a - compute capability%%b, driver%%c"
 del /q "%NVOUT%" 2>nul
 exit /b 0
-:prep_apl
-rem arm64: BLAS and LAPACK from Arm Performance Libraries, as in PyTorch's own win_arm64 wheels: BLAS=APL, and torch's
-rem FindAPL copies armpl_lp64.dll into torch\lib. Without them torch falls back to Eigen's slow BLAS and has no LAPACK, so
-rem no torch.linalg. Arm's MSI is unpacked with an administrative install (msiexec /a): files only, no admin rights,
-rem nothing registered
-set "ARMPL_DIR="
-set "BLASNOTE=Eigen, no LAPACK"
-if "%APL_VER%"=="0" exit /b 0
-set "APLROOT=%ROOT%\tools\apl-%APL_VER%"
-call :find_apl
-if defined ARMPL_DIR goto :pa_ok
-set "APLMSI=%TEMP%\arm-performance-libraries_%APL_VER%_Windows.msi"
-set "APLLOG=%TEMP%\vk_apl_%APL_VER%_msi.log"
-echo [vk-build] fetching Arm Performance Libraries %APL_VER% for torch's arm64 BLAS and LAPACK into %APLROOT%
-curl.exe -fL -o "%APLMSI%" https://developer.arm.com/-/cdn-downloads/permalink/Arm-Performance-Libraries/Version_%APL_VER%/arm-performance-libraries_%APL_VER%_Windows.msi || goto :pa_fail
-if exist "%APLROOT%" rmdir /s /q "%APLROOT%"
-start "" /wait msiexec /a "%APLMSI%" /qn TARGETDIR="%APLROOT%" /l* "%APLLOG%"
-del /q "%APLMSI%" 2>nul
-call :find_apl
-if defined ARMPL_DIR goto :pa_ok
-:pa_fail
-echo [vk-build] WARNING: no Arm Performance Libraries %APL_VER% - torch keeps Eigen's slower BLAS and has no LAPACK; msiexec's log: %APLLOG%
-exit /b 0
-:pa_ok
-rem armpl_lp64.dll on PATH: torch's CMake runs a BLAS check program linked against it
-set "PATH=%ARMPL_DIR%\bin;%PATH%"
-set "BLASNOTE=Arm Performance Libraries %APL_VER%, %ARMPL_DIR%"
-exit /b 0
-:find_apl
-rem ARMPL_DIR = the folder of include\armpl.h, lib\armpl_lp64.dll.lib and bin\armpl_lp64.dll under APLROOT - the MSI
-rem lays them out as PFiles64\Arm Performance Libraries\armpl_VER
-set "APLH="
-for /f "delims=" %%f in ('dir /s /b "%APLROOT%\armpl.h" 2^>nul') do if not defined APLH set "APLH=%%~dpf"
-if not defined APLH exit /b 0
-for %%i in ("%APLH%..") do set "ARMPL_DIR=%%~fi"
-if not exist "%ARMPL_DIR%\lib\armpl_lp64.dll.lib" set "ARMPL_DIR="
-if defined ARMPL_DIR if not exist "%ARMPL_DIR%\bin\armpl_lp64.dll" set "ARMPL_DIR="
-exit /b 0
 :build_py
 set "V=%~1"
 set "TAG=cp%V:.=%"
 set "VENV=%ROOT%\venv-%TARGET%-%V%"
 echo [vk-build] --- %TARGET% python %V%
 if exist "%VENV%" rmdir /s /q "%VENV%"
-rem arm64: ask uv for its native arm64 build by name - a plain version may get an emulated x64 Python, whose wheels would
-rem be win_amd64 while cl builds arm64 code
-set "UVPY=%V%"
-if "%HOSTA%"=="arm64" set "UVPY=cpython-%V%-windows-aarch64-none"
-uv venv -q --seed --python %UVPY% "%VENV%" || exit /b 1
+uv venv -q --seed --python %V% "%VENV%" || exit /b 1
 set "PY=%VENV%\Scripts\python.exe"
 set "PYPLAT="
 set "PPOUT=%TEMP%\vk_pyplat_%RANDOM%.txt"
@@ -480,7 +407,6 @@ set "PPOUT=%TEMP%\vk_pyplat_%RANDOM%.txt"
 set /p PYPLAT=<"%PPOUT%"
 del /q "%PPOUT%" 2>nul
 set "WANTPLAT=win-amd64"
-if "%HOSTA%"=="arm64" set "WANTPLAT=win-arm64"
 if /i "%PYPLAT%"=="%WANTPLAT%" goto :bp_plat_ok
 echo [vk-build] ERROR: the build venv's Python %V% is %PYPLAT%, not %WANTPLAT% like this machine - its wheels would not match
 exit /b 1
@@ -565,8 +491,8 @@ if %JOBS% GTR %MJ% echo [vk-build] WARNING: --jobs %JOBS% is more than the %MJ% 
 exit /b 0
 :runtime_ffmpeg
 rem torchcodec loads FFmpeg at run time from the folder of the first ffmpeg.exe on PATH, which must be a shared build
-rem of a major this torchcodec supports; otherwise fetch one into ROOT\tools: BtbN's LGPL shared builds first (x64 and
-rem arm64), then Gyan.dev's versioned shared builds (x64, GPL). Every candidate is checked by its avcodec-NN.dll.
+rem of a major this torchcodec supports; otherwise fetch one into ROOT\tools: BtbN's LGPL shared builds first,
+rem then Gyan.dev's versioned shared builds (GPL). Every candidate is checked by its avcodec-NN.dll.
 rem A torchcodec built against BtbN's FFmpeg (btbn) takes exactly that one, ahead of any ffmpeg.exe on PATH
 if not "%CMODE%"=="btbn" goto :rf_where
 call :ffmpeg_btbn || exit /b 0
@@ -586,11 +512,8 @@ call :ff_ok "%FFDIR%\bin\" && goto :rf_path
 :rf_fetch
 if not "%INSTALL_FFMPEG%"=="1" (echo [vk-build] no torchcodec-compatible shared FFmpeg on PATH - torchcodec will not load, see --help & exit /b 0)
 set "FFARCH=win64"
-if "%HOSTA%"=="arm64" set "FFARCH=winarm64"
 for %%b in (%FFBTBN%) do call :ff_try btbn %%b && goto :rf_path
-if "%HOSTA%"=="arm64" goto :rf_none
 for %%b in (9.1 9.0.1 9.0 8.1 8.0.1 8.0 7.1.1 7.1) do call :ff_try gyan %%b && goto :rf_path
-:rf_none
 echo [vk-build] WARNING: could not fetch a torchcodec-compatible FFmpeg - torchcodec will not load until one is on PATH
 exit /b 0
 :rf_path
@@ -607,7 +530,6 @@ if not exist "%FFDIR%\lib\pkgconfig\libavcodec.pc" goto :fb_fetch
 call :ff_ok "%FFDIR%\bin\" && exit /b 0
 :fb_fetch
 set "FFARCH=win64"
-if "%HOSTA%"=="arm64" set "FFARCH=winarm64"
 rem BtbN replaces the files of "latest" once a day, for minutes none of them is there: again every minute, 10 times in all
 set "FBTRY=0"
 :fb_try
@@ -653,8 +575,6 @@ findstr /c:"STREQUAL \"%FFAVC%\"" "%FFCMAKE%" >nul
 exit /b %ERRORLEVEL%
 :install_on
 if "%INSTALL_VK%"=="1" exit /b 0
-if "%INSTALL_VK%"=="0" exit /b 1
-if "%HOSTA%"=="arm64" exit /b 0
 exit /b 1
 :find_sdk
 if defined VULKAN_SDK exit /b 0
@@ -687,7 +607,7 @@ if not exist "%VULKAN_SDK%\Bin\vulkaninfoSDK.exe" goto :gc_note
 "%VULKAN_SDK%\Bin\vulkaninfoSDK.exe" --summary 2>nul | findstr /i "deviceName" | findstr /v /i "llvmpipe" >nul && set "GPU_OK=1"
 :gc_note
 set "GPU_NOTE=Vulkan driver installed"
-if "%GPU_OK%"=="0" set "GPU_NOTE=no Vulkan driver - Snapdragon X: update the Qualcomm graphics driver; older Snapdragon: Microsoft's OpenCL, OpenGL, and Vulkan Compatibility Pack from the Store; other GPUs: the vendor driver"
+if "%GPU_OK%"=="0" set "GPU_NOTE=no Vulkan driver - install the GPU vendor's"
 exit /b 0
 :vk_job
 call :gpu_check
@@ -717,7 +637,6 @@ where cl >nul 2>&1 && exit /b 0
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" exit /b 0
 set "VSCOMP=Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
-if "%HOSTA%"=="arm64" set "VSCOMP=Microsoft.VisualStudio.Component.VC.Tools.ARM64"
 rem run vswhere outside any ( ) block: its path holds "(x86)", whose ")" would end a for /f clause early
 set "VSPATH="
 set "VSOUT=%TEMP%\vk_vspath_%RANDOM%.txt"
@@ -732,7 +651,6 @@ exit /b 0
 :install_bt
 where cl >nul 2>&1 && exit /b 0
 set "VSCOMP=Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
-if "%HOSTA%"=="arm64" set "VSCOMP=Microsoft.VisualStudio.Component.VC.Tools.ARM64"
 echo [vk-build] installing Visual Studio 2022 Build Tools with the C++ workload - several GB, a UAC prompt may appear
 winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --silent --accept-package-agreements --accept-source-agreements --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --add %VSCOMP% --includeRecommended"
 call :vs_env
@@ -742,7 +660,6 @@ exit /b 1
 :vk_version
 set "VKPLAT=windows"
 set "RTARCH=X64"
-if "%HOSTA%"=="arm64" (set "VKPLAT=warm" & set "RTARCH=ARM64")
 if defined VKVER exit /b 0
 for /f "usebackq delims=" %%v in (`curl.exe -fsSL https://vulkan.lunarg.com/sdk/latest/%VKPLAT%.txt`) do set "VKVER=%%v"
 if not defined VKVER (echo [vk-build] ERROR: cannot reach vulkan.lunarg.com & exit /b 1)
@@ -788,10 +705,9 @@ curl.exe -fL -o "%RTZIP%" https://sdk.lunarg.com/sdk/download/%RTVER%/%VKPLAT%/V
 echo [vk-build] fetched LunarG's Vulkan runtime %RTVER% for %RTARCH% to bundle vulkan-1.dll
 set "RTDIR=%TEMP%\vulkanrt-%RANDOM%"
 powershell -NoProfile -c "Expand-Archive -Force -LiteralPath '%RTZIP%' -DestinationPath '%RTDIR%'" || exit /b 1
-rem the x64 zip keeps x64\ and x86\ folders, the ARM64 zip its one vulkan-1.dll at the top
+rem the zip keeps x64\ and x86\ folders
 set "RTDLL="
 for /d %%d in ("%RTDIR%\*") do if exist "%%~fd\%RTARCH%\vulkan-1.dll" set "RTDLL=%%~fd\%RTARCH%\vulkan-1.dll"
-if not defined RTDLL for /d %%d in ("%RTDIR%\*") do if exist "%%~fd\vulkan-1.dll" set "RTDLL=%%~fd\vulkan-1.dll"
 if not defined RTDLL (echo [vk-build] ERROR: no %RTARCH% vulkan-1.dll inside the runtime package & exit /b 1)
 if not exist "%ROOT%\tools\vulkanrt-%HOSTA%" mkdir "%ROOT%\tools\vulkanrt-%HOSTA%"
 copy /y "%RTDLL%" "%ROOT%\tools\vulkanrt-%HOSTA%\vulkan-1.dll" >nul || exit /b 1
@@ -877,7 +793,7 @@ if not exist "%SRC%\torch\requirements-build.txt" goto :bt_req
 "%PY%" -m pip install -q -r "%SRC%\torch\requirements-build.txt" || exit /b 1
 :bt_req
 if not exist "%SRC%\torch\requirements.txt" goto :bt_env
-rem the development requirements without lintrunner, a linter with no win_arm64 wheel that would need Rust to build;
+rem the development requirements without lintrunner, a linter the build does not need;
 rem requirements-build.txt, which they include, is installed above
 set "REQ=%TEMP%\vk_requirements_%RANDOM%.txt"
 findstr /v /i /r /c:"^lintrunner" /c:"^-r " "%SRC%\torch\requirements.txt" > "%REQ%"
@@ -887,17 +803,11 @@ del /q "%REQ%" 2>nul
 if not "%PIPRC%"=="0" exit /b 1
 :bt_env
 rem a CPU BLAS like the official wheels: without one torch falls back to Eigen's BLAS, much slower matmuls, and has no
-rem LAPACK. x64: pip's mkl-static, linked in statically and sequential, so no Intel OpenMP runtime (libiomp5md.dll) is
-rem needed at import. arm64: Arm Performance Libraries, see prep_apl. Turning one on changes torch's config: reconfigure
-rem once, recorded by a marker file
+rem LAPACK. pip's mkl-static, linked in statically and sequential, so no Intel OpenMP runtime (libiomp5md.dll) is needed
+rem at import. Turning it on changes torch's config: reconfigure once, recorded by a marker file
 set "BLASON="
-if "%HOSTA%"=="arm64" goto :bt_apl
 "%PY%" -m pip install -q mkl-static mkl-include && set "BLASON=MKL"
 if not defined BLASON echo [vk-build] WARNING: MKL not installable here, torch keeps Eigen's slower BLAS
-goto :bt_blas_done
-:bt_apl
-if defined ARMPL_DIR set "BLASON=APL"
-:bt_blas_done
 rem torch's Vulkan Clamp.cpp uses M_SQRT2/M_2_SQRTPI, which MSVC's cmath only defines after _USE_MATH_DEFINES;
 rem upstream never builds Vulkan on Windows, so add the define on line 1 for this build and restore the file after
 set "CLAMPG=aten/src/ATen/native/vulkan/ops/Clamp.cpp"
@@ -939,7 +849,6 @@ rem link one library at a time: linking torch_cpu.dll alone takes many GB, next 
 set "CMAKE_JOB_POOLS=vk_link=1"
 set "CMAKE_JOB_POOL_LINK=vk_link"
 if not defined BLASON goto :bt_blas_env_done
-if "%BLASON%"=="APL" set "BLAS=APL"
 if not "%BLASON%"=="MKL" goto :bt_blas_mark
 rem pip's MKL wheels install into VENV\Library\lib and VENV\Library\include
 set "CMAKE_PREFIX_PATH=%VENV%\Library;%VENV%"
@@ -1000,7 +909,6 @@ rem user's machine: torch then fails at import ("Error loading shm.dll or one of
 rem vulkan-1.dll, from this toolset's redistributable folder (vcvarsall's VCToolsRedistDir), when torch_cpu.dll
 rem needs it. No ( ) block around the toolset path: it holds "(x86)"
 set "OMPDLL=libomp140.x86_64.dll"
-if "%HOSTA%"=="arm64" set "OMPDLL=libomp140.aarch64.dll"
 where dumpbin >nul 2>&1 || goto :bundle_omp_find
 dumpbin /dependents "%TL%\torch_cpu.dll" | findstr /i /c:"%OMPDLL%" >nul || goto :bundle_omp_done
 :bundle_omp_find
@@ -1037,7 +945,7 @@ exit /b 1
 set "BADD=%BADD% cuDNN"
 :bcu_deps
 rem then every DLL that a DLL in torch\lib imports, that is not there and that the toolkit has: CUPTI's cupti64 for the
-rem profiler, which the redistributable archives keep in lib\x64 / lib\arm64 where torch's install step does not look,
+rem profiler, which the redistributable archives keep in lib\x64 where torch's install step does not look,
 rem and whatever else that step left out; twice, for what those DLLs import in turn
 where dumpbin >nul 2>&1 || (echo [vk-build] WARNING: no dumpbin - CUDA DLLs that torch's install step left out are not bundled & exit /b 0)
 call :bundle_deps || exit /b 1
@@ -1076,7 +984,6 @@ call :install_whl || exit /b 1
 set "BUILT=%BUILT% %WHL%"
 exit /b 0
 :build_torchcodec
-if "%CMODE%"=="skip" (echo [vk-build] skipping torchcodec: no prebuilt FFmpeg for %TARGET%, no local one through pkg-config, and --no-install-ffmpeg - see --help & exit /b 0)
 rem torchcodec >= 0.12 builds with scikit-build-core (no build isolation here, so it must be in the venv); btbn also
 rem needs a pkg-config, pip's pkgconf
 "%PY%" -m pip install -q pybind11 scikit-build-core || exit /b 1
@@ -1123,7 +1030,7 @@ set "PROBE=%TEMP%\vk_probe_%RANDOM%.py"
 >>"%PROBE%" echo(print('torch',torch.__version__,*([dev+'_available',ok] if dev!='cpu' else []))
 >>"%PROBE%" echo(if dev=='cuda' and ok:print('cuda device:',torch.cuda.get_device_name(0),'capability',torch.cuda.get_device_capability(0),'cudnn',torch.backends.cudnn.version())
 >>"%PROBE%" echo(cfg=torch.__config__.show()
->>"%PROBE%" echo(blas='MKL' if 'USE_MKL=ON' in cfg else 'APL' if 'blas_info=apl' in cfg.lower() else 'Accelerate' if 'accelerate' in cfg.lower() else 'OpenBLAS' if 'openblas' in cfg.lower() else 'Eigen (slow)' if 'USE_EIGEN_FOR_BLAS=ON' in cfg else 'unknown'
+>>"%PROBE%" echo(blas='MKL' if 'USE_MKL=ON' in cfg else 'Accelerate' if 'accelerate' in cfg.lower() else 'OpenBLAS' if 'openblas' in cfg.lower() else 'Eigen (slow)' if 'USE_EIGEN_FOR_BLAS=ON' in cfg else 'unknown'
 >>"%PROBE%" echo(print('cpu blas:',blas,'- LAPACK' if getattr(torch._C,'has_lapack',False) else '- no LAPACK')
 >>"%PROBE%" echo(for mod in ['torchaudio','torchcodec']:
 >>"%PROBE%" echo(    try:

@@ -1,8 +1,7 @@
 @echo off
-rem build-zonos3.cmd - the e2a zonos3-server packages for Windows x64 and arm64 (zonos3.cpp, servers/ggml of Zyphra's
-rem ZONOS3-Mini), built natively on each: windows-x64-cpu-avx2 / -cpu-sse42 / -vulkan and windows-arm64-cpu / -cpu-v82 /
-rem -vulkan with clang-cl, windows-x64-cuda12 / -cuda13 with MSVC + nvcc, each with zyphra-textnorm (Rust, cargo for the
-rem MSVC host) linked in.
+rem build-zonos3.cmd - the e2a zonos3-server packages for Windows x64 (zonos3.cpp, servers/ggml of Zyphra's ZONOS3-Mini),
+rem built natively: windows-x64-cpu-avx2 / -cpu-sse42 / -vulkan with clang-cl, windows-x64-cuda12 / -cuda13 with MSVC +
+rem nvcc, each with zyphra-textnorm (Rust, cargo for the MSVC host) linked in.
 rem Each lands as zonos3-server-<target>.zip in the ZONOS3-Mini folder, named like e2a downloads it from the zonos3
 rem release of py-pkg. Runs from any command prompt: it loads the Visual Studio C++ environment itself (vswhere +
 rem vcvarsall). Linux and macOS: build-zonos3.sh. build-zonos3.cmd --help for the options, --list for this machine.
@@ -51,25 +50,17 @@ shift
 shift
 goto :args
 :args_done
-rem each machine builds its own packages, natively: x64 the CPU, Vulkan and CUDA ones, arm64 the CPU and Vulkan ones
-rem (ggml's ARM code takes clang-cl only, while nvcc takes only MSVC's cl as host compiler)
 set "HA=%PROCESSOR_ARCHITECTURE%"
 if defined PROCESSOR_ARCHITEW6432 set "HA=%PROCESSOR_ARCHITEW6432%"
 set "HOSTA="
 if /i "%HA%"=="AMD64" set "HOSTA=x64"
-if /i "%HA%"=="ARM64" set "HOSTA=arm64"
-if not defined HOSTA (echo build-zonos3.cmd builds the Windows packages on a Windows x64 or arm64 machine, this one is %HA% & exit /b 1)
-rem this machine's triple (clang-cl's target, the Rust host, uv's wheels), its MSVC component and clang-cl folder in
-rem Visual Studio, and its LunarG Vulkan SDK platform
+if not defined HOSTA (echo build-zonos3.cmd builds the Windows packages on a Windows x64 machine, this one is %HA% & exit /b 1)
+rem the triple (clang-cl's target, the Rust host, uv's wheels), the MSVC component and clang-cl folder in Visual Studio,
+rem and the LunarG Vulkan SDK platform
 set "TRIPLE=x86_64-pc-windows-msvc"
 set "VSTOOLS=Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
 set "LLVMDIR=x64"
 set "VKPLAT=windows"
-if "%HOSTA%"=="arm64" set "ALL=windows-arm64-cpu windows-arm64-cpu-v82 windows-arm64-vulkan"
-if "%HOSTA%"=="arm64" set "TRIPLE=aarch64-pc-windows-msvc"
-if "%HOSTA%"=="arm64" set "VSTOOLS=Microsoft.VisualStudio.Component.VC.Tools.ARM64"
-if "%HOSTA%"=="arm64" set "LLVMDIR=ARM64"
-if "%HOSTA%"=="arm64" set "VKPLAT=warm"
 for %%r in ("%SRC%") do set "SRC=%%~fr"
 for %%r in ("%TOOLS%") do set "TOOLS=%%~fr"
 call :vs_env
@@ -78,10 +69,10 @@ call :llvm_path
 if "%LIST%"=="1" goto :list
 goto :build
 :usage
-echo build-zonos3.cmd - the e2a zonos3-server packages for Windows, built natively: the x64 ones on Windows x64, the
-echo arm64 ones on Windows arm64. Each target is packed as zonos3-server-^<target^>.zip in the ZONOS3-Mini folder.
+echo build-zonos3.cmd - the e2a zonos3-server packages for Windows x64, built natively.
+echo Each target is packed as zonos3-server-^<target^>.zip in the ZONOS3-Mini folder.
 echo.
-echo Targets on Windows x64
+echo Targets
 echo   windows-x64-cpu-avx2   CPU, AVX2/FMA/F16C, clang-cl, static C runtime: system DLLs only, Windows 10+
 echo   windows-x64-cpu-sse42  same, SSE4.2, for CPUs without AVX2
 echo   windows-x64-vulkan     GPU via Vulkan (NVIDIA, AMD, Intel), CPU part SSE4.2, clang-cl, the LunarG SDK's glslc
@@ -89,12 +80,6 @@ echo                          and vulkan-1.lib; users need only their GPU driver
 echo   windows-x64-cuda12     GPU via CUDA 12 (Maxwell to Blackwell, driver 525+), CPU part SSE4.2, MSVC + nvcc;
 echo                          CUDA runtime, cuBLAS and the VC++ runtime bundled next to the exe: driver only for users
 echo   windows-x64-cuda13     GPU via CUDA 13 (Turing to Blackwell, driver 580+), same
-echo Targets on Windows arm64
-echo   windows-arm64-cpu      CPU, ARMv8.0, clang-cl, static C runtime: system DLLs only, Windows 10+
-echo   windows-arm64-cpu-v82  same, ARMv8.2 + dotprod + fp16 (Snapdragon 850 and newer: 7c, 8cx, X)
-echo   windows-arm64-vulkan   GPU via Vulkan (Qualcomm Adreno), CPU part ARMv8.0, clang-cl, the LunarG arm64 SDK's
-echo                          glslc and vulkan-1.lib; users need only their GPU driver (Snapdragon X), or on older
-echo                          Snapdragons Microsoft's OpenCL, OpenGL, and Vulkan Compatibility Pack
 echo No GPU is needed to build any of them.
 echo.
 echo Options                     [environment variable]   default
@@ -113,13 +98,13 @@ echo   NVCC_ALLOW_UNSUPPORTED=1  let nvcc accept a Visual Studio newer than its 
 echo.
 echo Needs
 echo   every target: git, curl and PowerShell (both part of Windows 10+), Visual Studio 2022 C++ build tools for
-echo     this machine: x64, or ARM64 on arm64
+echo     x64
 echo   every target: Rust (cargo) for zyphra-textnorm, installed by this script when missing: rustup's minimal
 echo     profile for this machine's host (x86_64- or aarch64-pc-windows-msvc), in %%USERPROFILE%%\.cargo; a Rust
 echo     whose default host is another one gets this machine's stable toolchain added
 echo   cpu and vulkan: the "C++ Clang tools for Windows" component of Visual Studio, added by this script when
 echo     missing through the Visual Studio Installer - one UAC prompt
-echo   vulkan: the LunarG Vulkan SDK for this machine (x64 or arm64), installed by this script when missing
+echo   vulkan: the LunarG Vulkan SDK, installed by this script when missing
 echo   cuda12 / cuda13: the CUDA compiler, runtime and cuBLAS, downloaded by this script into --tools from NVIDIA's
 echo     redistributable archives - checksums verified, no installer, no driver, no admin rights, about 3 GB each
 echo   cmake and ninja come from a venv this script makes with uv, installed when missing
@@ -141,7 +126,6 @@ set "INOTE="
 if defined MISS exit /b 0
 if /i not "%~1"=="windows-x64-cuda12" if /i not "%~1"=="windows-x64-cuda13" call :clang_ok || set "INOTE= - adds clang-cl to Visual Studio first"
 if /i "%~1"=="windows-x64-vulkan" if not exist "%VULKAN_SDK%\Bin\glslc.exe" set "INOTE=%INOTE% - installs the Vulkan SDK first"
-if /i "%~1"=="windows-arm64-vulkan" if not exist "%VULKAN_SDK%\Bin\glslc.exe" set "INOTE=%INOTE% - installs the Vulkan SDK first"
 if /i "%~1"=="windows-x64-cuda12" if not exist "%TOOLS%\cuda-%CUDA12%\bin\nvcc.exe" set "INOTE= - downloads CUDA %CUDA12% first"
 if /i "%~1"=="windows-x64-cuda13" if not exist "%TOOLS%\cuda-%CUDA13%\bin\nvcc.exe" set "INOTE= - downloads CUDA %CUDA13% first"
 call :find_cargo || set "INOTE=%INOTE% - installs Rust first"
@@ -157,7 +141,7 @@ if "%INSTALL%"=="0" call :find_cargo || set "MISS=%MISS% Rust (cargo),"
 if /i "%~1"=="windows-x64-cuda12" goto :miss_cuda12
 if /i "%~1"=="windows-x64-cuda13" goto :miss_cuda13
 call :clang_ok || call :can_add_clang || set "MISS=%MISS% clang-cl for %HOSTA% - C++ Clang tools for Windows,"
-if /i not "%~1"=="windows-x64-vulkan" if /i not "%~1"=="windows-arm64-vulkan" exit /b 0
+if /i not "%~1"=="windows-x64-vulkan" exit /b 0
 if "%INSTALL%"=="1" exit /b 0
 if not exist "%VULKAN_SDK%\Bin\glslc.exe" set "MISS=%MISS% LunarG Vulkan SDK,"
 exit /b 0
@@ -199,8 +183,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -c "$env:UV_NO_MODIFY_PATH=1; irm 
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 :have_uv
 if not exist "%TOOLS%\zbuild\Scripts\python.exe" uv venv -q "%TOOLS%\zbuild" || exit /b 1
-rem this machine's cmake and ninja whatever the venv's Python is, and cmake's own binary ahead of its Python launcher:
-rem on arm64 the venv may get an x64 Python, whose emulated cmake would see an AMD64 machine and set ggml up for x86
+rem cmake's own binary ahead of its Python launcher
 uv pip install -q --python "%TOOLS%\zbuild\Scripts\python.exe" --python-platform %TRIPLE% cmake ninja || exit /b 1
 set "PATH=%TOOLS%\zbuild\Lib\site-packages\cmake\data\bin;%TOOLS%\zbuild\Scripts;%PATH%"
 exit /b 0
@@ -230,10 +213,9 @@ set "B=%SRC%\build-%T%"
 set "D=%SRC%\zonos3-server-%T%"
 set "CV="
 echo === %T%
-rem CPU and Vulkan: clang-cl, whose ggml CPU code is faster than MSVC's (and the only compiler ggml takes for ARM),
-rem with the static C runtime, so the zip needs only system DLLs. CUDA: nvcc takes only MSVC's cl.exe as host compiler,
-rem with the DLL runtime, which is bundled. The GPU builds keep their CPU part at SSE4.2 on x64, ARMv8.0 on arm64: the
-rem GPU runs the model, and older CPUs stay in.
+rem CPU and Vulkan: clang-cl, whose ggml CPU code is faster than MSVC's, with the static C runtime, so the zip needs only
+rem system DLLs. CUDA: nvcc takes only MSVC's cl.exe as host compiler, with the DLL runtime, which is bundled. The GPU
+rem builds keep their CPU part at SSE4.2: the GPU runs the model, and older CPUs stay in.
 rem zyphra-textnorm follows each one's C runtime: +crt-static with clang-cl's static one (libcmt), Rust's default (the
 rem DLL runtime) with nvcc's
 set "CARGO_BUILD_JOBS=%JOBS%"
@@ -248,15 +230,10 @@ rem configure. Not in CFLAGS, which would reach vulkan-shaders-gen, built with M
 rem compiler is MSVC's cl too
 set "SSE42CL=%SSE42% -DCMAKE_C_FLAGS_INIT=-msse4.2 -DCMAKE_CXX_FLAGS_INIT=-msse4.2"
 set "AVX2=-DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"
-set "ARMV80=-DGGML_CPU_ARM_ARCH=armv8-a"
-set "ARMV82=-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"
 set "CLANG=-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl %STATIC%"
 if /i "%T%"=="windows-x64-cpu-avx2" set "FLAGS=%CLANG% %AVX2%"
 if /i "%T%"=="windows-x64-cpu-sse42" set "FLAGS=%CLANG% %SSE42CL%"
-if /i "%T%"=="windows-arm64-cpu" set "FLAGS=%CLANG% %ARMV80%"
-if /i "%T%"=="windows-arm64-cpu-v82" set "FLAGS=%CLANG% %ARMV82%"
 if /i "%T%"=="windows-x64-vulkan" (set "CPUF=%SSE42CL%" & goto :bo_vulkan)
-if /i "%T%"=="windows-arm64-vulkan" (set "CPUF=%ARMV80%" & goto :bo_vulkan)
 if /i "%T%"=="windows-x64-cuda12" (set "CV=%CUDA12%" & set "CA=%ARCHS12%" & goto :bo_cuda)
 if /i "%T%"=="windows-x64-cuda13" (set "CV=%CUDA13%" & set "CA=%ARCHS13%" & goto :bo_cuda)
 goto :bo_cmake
@@ -359,8 +336,8 @@ exit /b 1
 echo [zonos3] ERROR: no Rust (cargo) - install it from https://rustup.rs, or drop --no-install
 exit /b 1
 :er_host
-rem cargo builds for its own host (no --target), so a Rust whose default host is another one - an x64 Rust on an arm64
-rem machine, a GNU one - gives a library the link refuses: run this machine's stable MSVC toolchain instead
+rem cargo builds for its own host (no --target), so a Rust whose default host is another one (a GNU one) gives a library
+rem the link refuses: run the stable MSVC toolchain instead
 rustc -vV 2>nul | findstr /b /c:"host: %TRIPLE%" >nul && exit /b 0
 set "RUSTUP_TOOLCHAIN=stable-%TRIPLE%"
 rustc -vV 2>nul | findstr /b /c:"host: %TRIPLE%" >nul && exit /b 0
@@ -391,7 +368,7 @@ for /f "delims=" %%d in ('dir /b /ad /o-n "C:\VulkanSDK" 2^>nul') do if not defi
 exit /b 0
 :install_sdk
 set "VKVER="
-rem the SDK of this machine's architecture: LunarG's "windows" platform is x64, "warm" is arm64
+rem LunarG's "windows" platform is x64
 for /f "usebackq delims=" %%v in (`curl.exe -fsSL https://vulkan.lunarg.com/sdk/latest/%VKPLAT%.txt`) do set "VKVER=%%v"
 if not defined VKVER (echo [zonos3] ERROR: cannot reach vulkan.lunarg.com & exit /b 1)
 set "VKEXE=%TEMP%\vulkan_sdk_%VKPLAT%_%VKVER%.exe"
@@ -434,8 +411,8 @@ exit /b 1
 echo [zonos3] ERROR: CUDA %~1 has no bin\nvcc.exe after the download - check that release on developer.download.nvidia.com/compute/cuda/redist
 exit /b 1
 :llvm_path
-rem vcvarsall does not put Visual Studio's clang-cl on PATH: put the one of this machine (Llvm\x64 or Llvm\ARM64) first,
-rem unless PATH has a clang-cl compiling for this machine already (an x64 one on arm64 would build x64 code)
+rem vcvarsall does not put Visual Studio's clang-cl on PATH: put it (Llvm\x64) first, unless PATH has a clang-cl compiling
+rem for x64 already
 call :clang_ok && exit /b 0
 if defined VCINSTALLDIR if exist "%VCINSTALLDIR%Tools\Llvm\%LLVMDIR%\bin\clang-cl.exe" set "PATH=%VCINSTALLDIR%Tools\Llvm\%LLVMDIR%\bin;%PATH%"
 exit /b 0
@@ -487,7 +464,7 @@ if not exist "%VSPATH%\VC\Tools\Llvm\%LLVMDIR%\bin\clang-cl.exe" goto :ec_noclan
 set "PATH=%VSPATH%\VC\Tools\Llvm\%LLVMDIR%\bin;%PATH%"
 exit /b 0
 :ec_noclang
-echo [zonos3] ERROR: clang-cl for %HOSTA% is still missing after the Visual Studio modify - was the UAC prompt declined? Add "C++ Clang Compiler for Windows" in the Visual Studio Installer (VC\Tools\Llvm\%LLVMDIR%), or on x64 build only the CUDA targets
+echo [zonos3] ERROR: clang-cl for %HOSTA% is still missing after the Visual Studio modify - was the UAC prompt declined? Add "C++ Clang Compiler for Windows" in the Visual Studio Installer (VC\Tools\Llvm\%LLVMDIR%), or build only the CUDA targets
 exit /b 1
 :vs_modify
 rem adds the components in VSCOMPS to the Visual Studio in VSPATH, elevated (one UAC prompt)

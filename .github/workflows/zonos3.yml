@@ -53,8 +53,5 @@ jobs:
           {"target": "windows-x64-cpu-sse42", "runner": "win-x64"},
           {"target": "windows-x64-vulkan", "runner": "win-x64"},
           {"target": "windows-x64-cuda12", "runner": "win-x64"},
-          {"target": "windows-x64-cuda13", "runner": "win-x64"},
-          {"target": "windows-arm64-cpu", "runner": "windows-11-arm"},
-          {"target": "windows-arm64-cpu-v82", "runner": "windows-11-arm"},
-          {"target": "windows-arm64-vulkan", "runner": "windows-11-arm"}
+          {"target": "windows-x64-cuda13", "runner": "win-x64"}
         ]
