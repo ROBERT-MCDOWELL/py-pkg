@@ -44,7 +44,10 @@ jobs:
           src = open('e2a/lib/classes/device_installer.py', encoding='utf-8').read()
           conf = open('e2a/lib/conf.py', encoding='utf-8').read()
           g = {'__name__': 'conf', '__file__': os.path.abspath('e2a/lib/conf.py')}
+          here = os.getcwd()
+          os.chdir('e2a')
           exec(compile(conf[:conf.index('\ntorchaudio_max = ')], 'conf.py', 'exec'), g)
+          os.chdir(here)
           row = g['torch_matrix']['vulkan']
           fs = {n.name: n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)}
           class L(dict):
@@ -87,6 +90,9 @@ jobs:
         shell: cmd
         run: |
           set "PATH=%USERPROFILE%\scoop\shims;%PATH%"
+          set "FFMPEG_PKG=ffmpeg-shared-nightly"
+          set "ffmpeg_pkg=static"
+          echo RESULT FFMPEG_PKG after setting ffmpeg_pkg: %FFMPEG_PKG%
           call variant.cmd
           echo exit %errorlevel%
           dir /b "%USERPROFILE%\scoop\apps"
