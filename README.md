@@ -11,7 +11,7 @@ each build job as soon as it has built its packages or wheels, without waiting f
 | `audiocpp` | 0xShug0/audio.cpp releases | `audiocpp`, each asset overwritten |
 | `zonos2` | Zyphra/zonos2.cpp releases | `zonos2`, each asset overwritten |
 | `zonos3` | Zyphra/ZONOS3-Mini commits that change zonos3.cpp | `zonos3`, each asset overwritten |
-| `torch` | pytorch, audio, torchcodec releases (torch: the newest with the Vulkan backend) | `torch`, `torchaudio`, `torchcodec`: the new wheels added; an older one deleted once e2a no longer installs it |
+| `torch` | pytorch, audio, torchcodec releases (torch: the newest with the Vulkan backend) | `torch`, `torchaudio`, `torchcodec`: the new wheels added; an older one deleted once e2a no longer installs it, a `+vulkan` torch without Vulkan in it too |
 
 The version of a server package is the first line of its `NOTICE`; the workflows read it once per asset and keep it with
 the asset's sha256 in the release notes, so an asset uploaded by hand is read again; one the network keeps from being

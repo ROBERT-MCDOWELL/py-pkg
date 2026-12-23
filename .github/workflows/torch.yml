@@ -4,7 +4,8 @@
 # published is reused instead of rebuilt; new wheels are added next to the others as soon as their target is built,
 # without waiting for the other targets (.github/scripts/release.js). Every run, an older version of a wheel (same
 # package, local tag and platform) is deleted once ebook2audiobook, on its default branch and its latest release, no
-# longer installs it; while it does, or e2a cannot be read, it stays. Then e2a: the vulkan and jetson rows of its
+# longer installs it; while it does, or e2a cannot be read, it stays. So is a +vulkan torch built from a release without
+# the Vulkan backend (2.16.0). Then e2a: the vulkan and jetson rows of its
 # torch_matrix (lib/conf.py) moved to the newest torch here, once every platform of the row has its wheels (latest.py,
 # e2a; secret E2A_TOKEN, without it only told).
 # Sources, build tools and wheels stay on each runner in $BUILD_ROOT/torch (repository variable, default
@@ -243,7 +244,7 @@ jobs:
   prune:
     # every run, built or not, but one ended by an older unfinished run, once every build job is done (the parts are not
     # waited for, the next run sees their wheels): the older versions of each target's wheels that e2a no longer
-    # installs, then e2a's torch_matrix
+    # installs and the +vulkan torch ones without Vulkan, then e2a's torch_matrix
     needs: [check, build]
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.busy != 'true' }}
     runs-on: ubuntu-latest
@@ -252,13 +253,13 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
-      - name: older wheels e2a no longer uses, deleted
+      - name: older wheels e2a no longer uses and +vulkan ones without Vulkan, deleted
         run: |
           set -o pipefail
           echo "### older wheels" >> "$GITHUB_STEP_SUMMARY"
           python3 .github/scripts/latest.py prune | tee -a "$GITHUB_STEP_SUMMARY"
       - name: e2a's torch_matrix
-        # torch, the torchaudio e2a pairs with it and (macOS, Jetson) a torchcodec, on every platform of the row
+        # torch, the torchaudio e2a pairs with it and (macOS, Windows arm64, Jetson) a torchcodec, on every platform of the row
         env:
           E2A_TOKEN: ${{ secrets.E2A_TOKEN }}
           E2A_REPO: ${{ vars.E2A_REPO }}
