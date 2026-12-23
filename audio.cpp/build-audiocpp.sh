@@ -118,6 +118,8 @@ VER=${TAG#v}
 # glslc and Vulkan headers of linux-aarch64-vulkan (same release month)
 SHADERC_TAG=${SHADERC_TAG:-v2026.3}
 VKHEADERS_TAG=${VKHEADERS_TAG:-vulkan-sdk-1.4.357.0}
+# LLVM's CPU detection for the zig targets (zig_setup), of the LLVM release of zig 0.17.1's clang
+LLVM_TAG=llvmorg-22.1.8
 # the model families compiled in: e2a's engines (TTS_ENGINES), its reference ASR (qwen3_asr), its voice conversion
 # (seed_vc, soulx_singer), voice isolator (voice_isolator) and the music of its interludes (magenta_realtime_3); their
 # dependencies (miocodec, omnivoice for reverb, qwen3_forced_aligner) are linked by audio.cpp itself. moss holds
@@ -261,7 +263,7 @@ pack(){ # $1 target, $2 OS (linux/macos); the folder audiocpp-server-<target>/ h
     echo "cpp-httplib (Yuji Hirose), cJSON (Dave Gamble), libyaml (Kirill Simonov, Ingy dot Net), utf8proc: MIT License"
     echo "sentencepiece (Google): Apache License 2.0"
     [ "$GIGAEDGE" = 1 ] && echo "GigaEdge SDK text stage (Giga), in gigaedge_tts: MIT License, see LICENSE-gigaedge"
-    case "$t" in linux-x64-cpu-*|linux-x64-vulkan) echo "Built with zig (LLVM libc++, Apache-2.0 WITH LLVM-exception)";; esac
+    case "$t" in linux-x64-cpu-*|linux-x64-vulkan) echo "Built with zig (LLVM libc++ and compiler-rt, Apache-2.0 WITH LLVM-exception)";; esac
     case "$t" in
       macos-*-vulkan) echo "lib/: Vulkan loader and MoltenVK (LunarG Vulkan SDK, Khronos), Apache License 2.0";;
       *) [ -d "$d/lib" ] && echo "lib/: NVIDIA CUDA runtime, cuBLAS and cuFFT, redistributed under the NVIDIA CUDA Toolkit EULA";;
@@ -383,7 +385,31 @@ zig_setup(){
   # audio.cpp compiles with -pedantic-errors for GCC and Clang (not AppleClang): zig's Clang turns its lambda captures
   # of structured bindings (a C++20 extension GCC takes silently in C++17) into errors, so that one warning is off
   printf '#!/bin/sh\nexec "%s" -m ziglang c++ -target x86_64-linux-gnu.2.28 -Wno-c++20-extensions "$@"\n' "$PYTHON" > "$Z/linux-c++"
-  chmod +x "$Z"/*
+  chmod +x "$Z/linux-cc" "$Z/linux-c++"
+  # zig's __builtin_cpu_supports() finds no CPU feature at all (its compiler_rt/fmv.zig is a stub that leaves them at 0):
+  # audio.cpp then never takes the AVX2 / AVX-512 code it chooses at run time, and refuses its optimized_v1 CPU kernels.
+  # The stub's symbols are weak, so LLVM's own implementation, linked in as an object, replaces them. sse2: every x86-64
+  # CPU has it, so the probe fails only for the stub, and a zig that has fixed it is left alone
+  CPU_MODEL=""
+  printf 'int main(void){ __builtin_cpu_init(); return !__builtin_cpu_supports("sse2"); }\n' > "$Z/cpu_probe.c"
+  "$Z/linux-cc" "$Z/cpu_probe.c" -o "$Z/cpu_probe"
+  if ! "$Z/cpu_probe"; then
+    if ! cpu_model_ok; then
+      for f in x86.c cpu_model.h; do curl -fsSL --retry 5 -o "$Z/$f" "https://raw.githubusercontent.com/llvm/llvm-project/$LLVM_TAG/compiler-rt/lib/builtins/cpu_model/$f"; done
+      cpu_model_ok || { echo "LLVM's CPU detection ($LLVM_TAG, cpu_model/x86.c) is not the expected file"; exit 1; }
+    fi
+    CPU_MODEL="$Z/cpu_model.o"
+    "$Z/linux-cc" -O2 -c "$Z/x86.c" -o "$CPU_MODEL"
+    "$Z/linux-cc" "$Z/cpu_probe.c" "$CPU_MODEL" -o "$Z/cpu_probe"
+    "$Z/cpu_probe" || { echo "zig still finds no CPU feature with LLVM's CPU detection linked in"; exit 1; }
+  fi
+}
+cpu_model_ok(){ # the two files of LLVM_TAG are in $Z, unchanged
+  (cd "$Z" && sha256sum -c --status 2>/dev/null <<'EOF'
+3868c32e6509a7e8f6a6d5fb161d4ef8d8cf80577870882eff47b56dd0aba79f  x86.c
+4b374f7dcba5cbb9520b621ab596dc691af356772fc019246ab419f4c1c0f77c  cpu_model.h
+EOF
+  )
 }
 AVX2="-DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON"
 SSE42="-DGGML_SSE42=ON -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF"
@@ -392,7 +418,8 @@ SSE42="-DGGML_SSE42=ON -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C
 COMMON="-G Ninja -DCMAKE_BUILD_TYPE=Release -DENGINE_ENABLE_NATIVE_CPU=OFF -DENGINE_ENABLE_OPENMP=OFF -DGGML_OPENMP=OFF -DGGML_AVX512=OFF -DENGINE_ENABLE_CUDA=OFF -DENGINE_ENABLE_LLAMAFILE=ON -DENGINE_BUILD_TESTS=OFF -DAUDIOCPP_DEPLOYMENT_BUILD=ON -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF -DAUDIOCPP_VERSION=$VER $MODEL_FLAGS"
 zig_target(){ # $1 target, $2 extra cmake flags
   local t=$1
-  CC="$Z/linux-cc" CXX="$Z/linux-c++" cmake -B "build-$t" $COMMON -DENGINE_ENABLE_METAL=OFF $2
+  # CPU_MODEL as a "standard library": linked into the server whatever linker flags $2 sets
+  CC="$Z/linux-cc" CXX="$Z/linux-c++" cmake -B "build-$t" $COMMON -DENGINE_ENABLE_METAL=OFF "-DCMAKE_CXX_STANDARD_LIBRARIES=$CPU_MODEL" $2
   cmake --build "build-$t" --target audiocpp_server -j"$JOBS"
   local d="audiocpp-server-$t"
   rm -rf "$d" && mkdir -p "$d" && cp "build-$t/bin/audiocpp_server" "$d/"
