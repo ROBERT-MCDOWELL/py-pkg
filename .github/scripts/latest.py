@@ -495,11 +495,14 @@ def prune()->None:
                 why = f"no Vulkan in torch {m['ver']}, {last} is the last with it" if vkey(m['ver']) > vkey(newest) else f"{newest}+{suffix} published and e2a does not use {m['ver']}"
                 print(f"- {p}: {name} deleted, {why}")
                 gh('release', 'delete-asset', p, name, '--repo', REPO, '--yes')
+    # e2a runs on a retired platform as long as it names a server package for it: past that, a wheel in use is in use on
+    # its other platforms only
+    runs = any(RETIRED.search(f) for f in files)
     for p in RETIRED_IN:
         for name in sorted(a['name'] for a in (release(p) or {}).get('assets', []) if RETIRED.search(a['name'])):
             # a wheel of another tag than E2A_ROW's (+cpu, +cu134): e2a has its own index for it
             m = WHEEL.match(name)
-            if E2A_ROW.fullmatch(m['suffix']) and (m['pkg'], m['ver'], m['suffix']) in used if m else name in files:
+            if runs and E2A_ROW.fullmatch(m['suffix']) and (m['pkg'], m['ver'], m['suffix']) in used if m else name in files:
                 print(f"- {p}: {name} kept, its platform is no longer built but e2a still installs it")
                 continue
             print(f"- {p}: {name} deleted, its platform is no longer built and e2a does not use it")
@@ -597,7 +600,8 @@ def e2a_torch(root:str)->tuple:
     matrix, audio_max, _ = e2a_parse(root)
     pys = ['cp' + py.replace('.', '') for py in os.environ.get('PYS', '3.12').split()]
     targets = json.loads(os.environ['TARGETS'])
-    wheels = [m for p in TORCH_PKGS for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['pkg'] == p]
+    # not those of a platform no longer built: the row would wait for a newer one for ever
+    wheels = [m for p in TORCH_PKGS for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['pkg'] == p and not RETIRED.search(a['name'])]
     done = []
     left = []
     for tag, row in matrix.items():
