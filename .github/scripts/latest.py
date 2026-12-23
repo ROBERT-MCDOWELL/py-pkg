@@ -5,7 +5,7 @@
 #   latest.py record PROJECT VERSION FILE...         after an upload: each FILE's version and sha256 in the notes
 #   latest.py published PROJECT                      after the build jobs uploaded (server.yml): the $MATRIX targets
 #                                                    uploaded since $SINCE (check's output), the notes from NOTICEs
-#   latest.py prune                                  torch: each $TARGETS wheel's older versions deleted, unless e2a uses them
+#   latest.py prune                                  torch: each $TARGETS wheel's older versions, and the +vulkan torch ones built without Vulkan, deleted unless e2a uses them
 #   latest.py e2a audiocpp|zonos2|zonos3|torch      e2a's versions of what is published here, moved to it and pushed to
 #                                                    $E2A_REPO ($E2A_TOKEN; without it only told)
 # A server package's version is the first line of its NOTICE (audio.cpp v0.9.8, zonos2.cpp v0.5.2, ZONOS3-Mini
@@ -288,6 +288,14 @@ def check_server(project:str)->None:
     out('runners', json.dumps([dict(name=n, runner=r, targets=' '.join(ts)) for (n, r), ts in runners.items()]))
     out('build', 'true' if matrix else 'false')
 
+def has_vulkan(ver:str)->bool:
+    # torch ver has the CMake file of its Vulkan backend. Only a 404 says no, prune() deletes on it: no answer or a refused
+    # one ends the run instead
+    r = subprocess.run(['gh', 'api', f"repos/pytorch/pytorch/contents/cmake/VulkanCodegen.cmake?ref=v{ver}", '--silent'], capture_output=True, text=True)
+    if r.returncode != 0 and 'HTTP 404' not in r.stderr:
+        sys.exit(f"torch {ver}: cmake/VulkanCodegen.cmake not read: {r.stderr.strip()}")
+    return r.returncode == 0
+
 def torch_vulkan()->str:
     # the newest torch release that still builds the Vulkan backend (build-torch-vulkan.sh stops on one without it):
     # torch 2.16 dropped it from its CMake (USE_VULKAN, cmake/VulkanCodegen.cmake), aten/src/ATen/native/vulkan stays
@@ -295,7 +303,7 @@ def torch_vulkan()->str:
     rels = api("repos/pytorch/pytorch/releases?per_page=30")
     tags = sorted((r['tag_name'][1:] for r in rels if not r['draft'] and not r['prerelease'] and re.fullmatch(r'v\d+\.\d+\.\d+', r['tag_name'])), key=vkey, reverse=True)
     for t in tags:
-        if gh('api', f"repos/pytorch/pytorch/contents/cmake/VulkanCodegen.cmake?ref=v{t}", '--silent', check=False) is not None:
+        if has_vulkan(t):
             return t
         print(f"::warning::torch {t} no longer builds the Vulkan backend (no cmake/VulkanCodegen.cmake): not built")
     sys.exit("no torch release with the Vulkan backend found")
@@ -455,13 +463,15 @@ def e2a_used()->Optional[set]:
     return used
 
 def prune()->None:
-    # per $TARGETS local tag and platform, each package's versions older than its newest published one: deleted unless
-    # e2a (default branch or latest release) installs them. Other local tags (+jetson5, +cpu ...) and platforms stay
+    # per $TARGETS local tag and platform, each package's versions older than its newest published one, and the +vulkan
+    # torch ones built without the backend: deleted unless e2a (default branch or latest release) installs them. Other
+    # local tags (+jetson5 ...) and platforms stay
     used = e2a_used()
     if used is None:
         return
     lanes = {(t.get('suffix', 'vulkan'), t['plat']) for t in json.loads(os.environ['TARGETS'])}
-    # a +vulkan torch past it was built without the backend (2.16.0): not the newest one, or the good ones would go
+    # a +vulkan torch past it has no Vulkan in it (2.16.0): never the newest one, or the good ones would go, and deleted
+    # itself once a good one is published for its platform
     last = torch_vulkan()
     for p in TORCH_PKGS:
         wheels = [(a['name'], m) for a in (release(p) or {}).get('assets', []) if (m := WHEEL.match(a['name'])) and m['pkg'] == p]
@@ -469,12 +479,13 @@ def prune()->None:
             lane = [(n, m) for n, m in wheels if m['suffix'] == suffix and m['plat'] == plat]
             newest = max((m['ver'] for _, m in lane if (p, suffix) != ('torch', 'vulkan') or vkey(m['ver']) <= vkey(last)), key=vkey, default=None)
             for name, m in lane:
-                if not newest or vkey(m['ver']) >= vkey(newest):
+                if not newest or vkey(m['ver']) == vkey(newest):
                     continue
                 if (p, m['ver'], suffix) in used:
                     print(f"- {p}: {name} kept, e2a installs {m['ver']}+{suffix}")
                     continue
-                print(f"- {p}: {name} deleted, {newest}+{suffix} published and e2a does not use {m['ver']}")
+                why = f"no Vulkan in torch {m['ver']}, {last} is the last with it" if vkey(m['ver']) > vkey(newest) else f"{newest}+{suffix} published and e2a does not use {m['ver']}"
+                print(f"- {p}: {name} deleted, {why}")
                 gh('release', 'delete-asset', p, name, '--repo', REPO, '--yes')
 
 def e2a_set(text:str, rx:str, value:str, what:str)->str:
@@ -562,7 +573,7 @@ def e2a_servers(project:str, root:str)->tuple:
 def e2a_torch(root:str)->tuple:
     # conf.py with each E2A_ROW at the newest torch published here for it: a wheel on every platform and Python its
     # torch of now has one for, and on every $TARGETS platform of its tag for $PYS; the torchaudio e2a pairs with it
-    # (e2a_audio) next to each; where e2a takes torchcodec from here too (macOS, Jetson), one torchcodec on all of
+    # (e2a_audio) next to each; where e2a takes torchcodec from here too (macOS, Windows arm64, Jetson), one on all of
     # them, the row's or a newer one. Same return as e2a_servers
     with open(os.path.join(root, E2A_CONF), encoding='utf-8', newline='') as f:
         text = f.read()
@@ -586,7 +597,7 @@ def e2a_torch(root:str)->tuple:
             # past it, a +vulkan torch was built without the backend (2.16.0)
             last = torch_vulkan()
             news = {v for v in news if vkey(v) <= vkey(last)}
-        own = {(plat, tags) for plat, tags in need if tag != 'vulkan' or plat.startswith('macosx')} if row.get('codec') else set()
+        own = {(plat, tags) for plat, tags in need if tag != 'vulkan' or plat.startswith('macosx') or plat == 'win_arm64'} if row.get('codec') else set()
         codecs = sorted({m['ver'] for m in lane if m['pkg'] == 'torchcodec' and vkey(m['ver']) >= vkey(row.get('codec') or '0')}, key=vkey, reverse=True)
         codec = next((c for c in codecs if not lacks('torchcodec', c, own)), None) if own else row.get('codec', '')
         for ver in sorted(news, key=vkey, reverse=True):
